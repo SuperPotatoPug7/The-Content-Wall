@@ -15,3 +15,7 @@
 - Ideally, we will merge to main after each milestone
 - You may make as many commits and sub-branches as you desire as long as they stay organized and do not touch main
 - Maintain a high-level bare-bones DEVLOG.md of the features implemented in each milestone
+
+## 3. Agential Resource Managment
+
+- Run all coding threads on max compute with the strongest model. For other tasks, use your judgement.
