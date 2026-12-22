@@ -1,0 +1,37 @@
+{
+  "name": "the-content-wall",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A Chrome extension that replaces the YouTube Shorts feed with a finite wall and a cooldown.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "check:fixtures": "node scripts/check-fixtures.ts",
+    "sanitize": "node scripts/sanitize-fixture.ts",
+    "kit:build": "node scripts/build-capture-kit.ts",
+    "kit:selftest": "node tools/capture-kit/selftest/run.ts",
+    "kit:live": "node tools/capture-kit/lab/run-live.ts",
+    "ci": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run check:fixtures && npm run kit:build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jsdom": "^31.3.0",
+    "playwright": "1.63.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

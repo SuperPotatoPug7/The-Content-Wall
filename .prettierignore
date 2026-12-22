@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+.captures/
+package-lock.json
+ARCHITECTURE.md
+CLAUDE.md
+test/fixtures/**/*.json
