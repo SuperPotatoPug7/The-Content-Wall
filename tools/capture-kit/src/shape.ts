@@ -185,20 +185,59 @@ export function shortIdsIn(root: unknown): string[] {
   return ids;
 }
 
-/** Real ids of ordinary videos in a document (the neighbours of the Shorts). They stay in the browser. */
+const VIDEO_ROWS = ['videoRenderer', 'compactVideoRenderer', 'gridVideoRenderer'] as const;
+
+/** Whether a video row opens the Shorts player (`reel`), the watch page (`watch`), or does not say. */
+function rowTarget(renderer: unknown): 'reel' | 'watch' | 'unknown' {
+  const endpoint = dig(renderer, ['navigationEndpoint']);
+  if (isObj(dig(endpoint, ['reelWatchEndpoint']))) return 'reel';
+  if (isObj(dig(endpoint, ['watchEndpoint']))) return 'watch';
+  return 'unknown';
+}
+
+/**
+ * Real ids of ordinary videos in a document (the neighbours of the Shorts). They stay in the
+ * browser. A row that opens the Shorts player is a Short listed as a video, and is left out.
+ */
 export function longIdsIn(root: unknown, limit = 12): string[] {
   const ids: string[] = [];
   const push = (id: unknown): void => {
     if (typeof id === 'string' && VIDEO_ID_SHAPE.test(id) && !ids.includes(id) && ids.length < limit)
       ids.push(id);
   };
-  for (const key of ['videoRenderer', 'compactVideoRenderer']) {
-    for (const renderer of findAll(root, key, limit * 4)) push(dig(renderer, ['videoId']));
+  for (const key of VIDEO_ROWS) {
+    for (const renderer of findAll(root, key, limit * 6))
+      if (rowTarget(renderer) !== 'reel') push(dig(renderer, ['videoId']));
   }
   for (const lockup of findAll(root, 'lockupViewModel', limit * 4)) {
     if (dig(lockup, ['contentType']) === 'LOCKUP_CONTENT_TYPE_VIDEO') push(dig(lockup, ['contentId']));
   }
   return ids;
+}
+
+export interface VideoRowsShape {
+  /** Rows per renderer type and target, for example `videoRenderer reel`. */
+  readonly rows: Record<string, number>;
+  /** `lockupViewModel` items per content type. */
+  readonly lockupTypes: Record<string, number>;
+}
+
+/** How a page lists videos that are not in a Shorts shelf: some of them are Shorts all the same. */
+export function describeVideoRows(root: unknown): VideoRowsShape {
+  const rows: Record<string, number> = {};
+  for (const key of VIDEO_ROWS) {
+    for (const renderer of findAll(root, key, 400)) {
+      const name = `${key} ${rowTarget(renderer)}`;
+      rows[name] = (rows[name] ?? 0) + 1;
+    }
+  }
+  const lockupTypes: Record<string, number> = {};
+  for (const lockup of findAll(root, 'lockupViewModel', 400)) {
+    const raw = dig(lockup, ['contentType']);
+    const type = typeof raw === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(raw) ? raw : 'other';
+    lockupTypes[type] = (lockupTypes[type] ?? 0) + 1;
+  }
+  return { rows, lockupTypes };
 }
 
 export interface PlayerShape {

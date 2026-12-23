@@ -39,6 +39,7 @@ export type RunMode = 'owner' | 'lab';
 export type Phase =
   | 'home'
   | 'subscriptions'
+  | 'search'
   | 'watch-short'
   | 'inapp-long'
   | 'inapp-back'
@@ -51,6 +52,7 @@ export type Phase =
 export const PHASES: readonly Phase[] = [
   'home',
   'subscriptions',
+  'search',
   'watch-short',
   'inapp-long',
   'inapp-back',
@@ -79,6 +81,17 @@ export interface RunState {
   mode: RunMode;
   tabId: number | null;
   phase: Phase;
+  /** When the current phase started (epoch ms). The background worker skips a phase that never ends. */
+  phaseStartedAt: number;
+  /**
+   * Raised by the background worker each time it moves the run on by itself. A document that is
+   * still working from an older count has been overtaken, and its writes are refused.
+   */
+  epoch: number;
+  /** The page the run's video ids were read from, which is also a page with links to click. */
+  idsFrom: 'home' | 'search' | null;
+  /** How many extra ordinary videos were opened because no advertisement had been seen yet. */
+  adHunt: number;
   /** Set just before an in-page navigation, to notice when YouTube answered with a full page load instead. */
   expectInApp: boolean;
   startedAt: number;
@@ -119,6 +132,25 @@ export type BackgroundRequest =
   | { type: 'open-panel' };
 
 export const STORAGE = { run: 'run', report: 'report', ruleLog: 'ruleLog' } as const;
+
+/**
+ * Where the run looks for Shorts when the home page shows none, which is the normal state of a
+ * signed-out browser without watch history. One ordinary word, the same for every run.
+ */
+export const SEARCH_PATH = '/results?search_query=cooking';
+
+/** A phase that runs longer than this is skipped by the background worker. */
+export const PHASE_LIMIT_MS = 170_000;
+
+/** A signed-out run opens at most this many extra ordinary videos while it has not seen an advertisement. */
+export const AD_HUNT_LIMIT = 3;
+
+export const nextPhase = (phase: Phase): Phase =>
+  PHASES[Math.min(PHASES.indexOf(phase) + 1, PHASES.length - 1)] ?? 'done';
+
+/** The page the run goes back to when a step had to be given up. */
+export const idsPagePath = (run: Pick<RunState, 'idsFrom'>): string =>
+  run.idsFrom === 'search' ? SEARCH_PATH : '/';
 
 export const OWNER_BENCH: BenchPlan = {
   endpoint: [{ ids: 6, concurrency: 4 }],

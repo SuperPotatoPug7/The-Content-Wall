@@ -5,6 +5,7 @@ import { guarded, guardExport, isContentString, RawStrings } from '../tools/capt
 import {
   describePlayerResponse,
   describeShortsData,
+  describeVideoRows,
   keyChains,
   keyTree,
   longIdsIn,
@@ -20,6 +21,7 @@ import {
   rawId,
   rawNavFinish,
   rawPlayerResponse,
+  rawSearchData,
   rawWatchNextData,
 } from './helpers/raw-samples.ts';
 
@@ -141,6 +143,17 @@ describe('shape reports', () => {
     expect(shortIdsIn(home)).toEqual([1, 2, 3].map(rawId));
     expect(longIdsIn(home).slice(0, 3)).toEqual([60, 61, 62].map(rawId));
     expect(longIdsIn(rawWatchNextData())).toEqual([80, 81, 82].map(rawId));
+  });
+
+  it('tell a Short that is listed as a video row from an ordinary video', () => {
+    const search = rawSearchData();
+    expect(shortIdsIn(search)).toEqual(Array.from({ length: 15 }, (_, i) => rawId(i + 1)));
+    // Rows 55 to 57 open the Shorts player: they are not ordinary videos, whatever their renderer says.
+    expect(longIdsIn(search)).toEqual([60, 62, 63, 64, 65, 66].map(rawId));
+    const rows = describeVideoRows(search);
+    expect(rows.rows).toEqual({ 'videoRenderer watch': 6, 'videoRenderer reel': 3 });
+    expect(leaks(rows)).toEqual([]);
+    expect(describeVideoRows(rawWatchNextData()).rows).toEqual({ 'compactVideoRenderer watch': 3 });
   });
 
   it('hide keys that could be ids', () => {

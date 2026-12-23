@@ -18,9 +18,11 @@ import { fileURLToPath } from 'node:url';
 import {
   CANARY,
   PLANTED,
+  rawEmptyHomeData,
   rawHomeInitialData,
   rawId,
   rawPlayerResponse,
+  rawSearchData,
   rawShortsShelf,
   rawWatchNextData,
 } from '../../../test/helpers/raw-samples.ts';
@@ -38,7 +40,26 @@ const hasAd = (n: number): boolean => !isShort(n) && n % 2 === 1;
 
 export interface MockOptions {
   session: 'logged-out' | 'logged-in';
+  /**
+   * `feed`: a home page with videos and Shorts shelves. `empty`: the home page of a browser without
+   * watch history, which shows no feed (seen on live YouTube on 2026-12-23).
+   */
+  home?: 'feed' | 'empty';
+  /**
+   * `classic`: the narrow guide is shown and the wide one opens over it; both link to `/shorts/`.
+   * `wide`: the wide guide is shown, its Shorts entry has no link target, and the narrow guide only
+   * exists once the guide button has been pressed (the layout seen on live YouTube at 1600 px).
+   */
+  guide?: 'classic' | 'wide';
+  /**
+   * Full loads of a watch page are answered with a redirect to another site, the way YouTube answers
+   * a network it takes for a robot. Navigation inside the app keeps working.
+   */
+  watchRedirect?: boolean;
 }
+
+/** The "other site" of `watchRedirect`. It resolves to this server too, so nothing leaves the machine. */
+export const OFFSITE_HOST = 'offsite.test';
 
 export interface Mock {
   port: number;
@@ -142,6 +163,61 @@ function homeGrid(shelves: number[]): string {
     <ytd-rich-grid-renderer><div id="contents">${parts.join('\n')}</div></ytd-rich-grid-renderer></div></ytd-two-column-browse-results-renderer></ytd-browse>`;
 }
 
+/** What the home page shows a browser without watch history: a prompt, and no item. */
+function emptyHome(): string {
+  return `<ytd-browse page-subtype="home" role="main"><ytd-two-column-browse-results-renderer><div id="primary">
+    <ytd-rich-grid-renderer><div id="contents"><ytd-rich-section-renderer><div id="content">
+      <ytd-feed-nudge-renderer><div id="title">${CANARY} try searching to get started</div></ytd-feed-nudge-renderer>
+    </div></ytd-rich-section-renderer></div></ytd-rich-grid-renderer></div></ytd-two-column-browse-results-renderer></ytd-browse>`;
+}
+
+const SEARCH = { shelves: [5, 5, 5], videos: [60, 62, 63, 64, 65, 66], shortRows: [55, 56, 57] };
+
+function searchRow(n: number, short: boolean): string {
+  const id = rawId(n);
+  const href = short ? `/shorts/${id}` : `/watch?v=${id}&pp=${CANARY}pp`;
+  const title = `${CANARY} search result ${n}`;
+  return `<ytd-video-renderer><div id="dismissible">
+    <a id="thumbnail" class="yt-simple-endpoint" href="${href}"><img alt="" src="/mock/thumb/${id}.jpg?sqp=${CANARY}sqp"></a>
+    <div class="text-wrapper"><h3><a id="video-title" class="yt-simple-endpoint" href="${href}" title="${title}" aria-label="${title} by ${CANARY} Channel">${title}</a></h3>
+      <a class="yt-simple-endpoint" href="/${PLANTED.handle}">${CANARY} Channel</a><span>1.2M ${CANARY} views</span></div>
+  </div></ytd-video-renderer>`;
+}
+
+function searchShelf(first: number, count: number): string {
+  const tiles = Array.from({ length: count }, (_, i) => {
+    const id = rawId(first + i);
+    const title = `${CANARY} title ${first + i}`;
+    return `<div class="ytGridShelfViewModelGridShelfItem"><ytm-shorts-lockup-view-model-v2 class="shortsLockupViewModelHost"><ytm-shorts-lockup-view-model class="shortsLockupViewModelHost">
+      <a class="shortsLockupViewModelHostEndpoint reel-item-endpoint" href="/shorts/${id}" title="${title}"><img alt="${title}" src="/mock/thumb/${id}.jpg"></a>
+      <h3 title="${title}"><a class="shortsLockupViewModelHostEndpoint" href="/shorts/${id}"><span>${title}</span></a></h3>
+    </ytm-shorts-lockup-view-model></ytm-shorts-lockup-view-model-v2></div>`;
+  }).join('\n');
+  return `<grid-shelf-view-model class="ytGridShelfViewModelHost"><div class="ytGridShelfViewModelHeader"><h2><span>${CANARY} Shorts</span></h2></div>
+    <div class="ytGridShelfViewModelGridShelfRow">${tiles}</div>
+    <div class="ytGridShelfViewModelGridShelfBottomButton"><button class="yt-spec-button-shape-next" aria-label="${CANARY} Show more"></button></div>
+  </grid-shelf-view-model>`;
+}
+
+/** The results list, in the same order as `rawSearchData`. */
+function searchPage(): string {
+  const videos = [...SEARCH.videos];
+  const shortRows = [...SEARCH.shortRows];
+  const parts: string[] = [];
+  let short = 1;
+  for (const count of SEARCH.shelves) {
+    for (const n of videos.splice(0, 2)) parts.push(searchRow(n, false));
+    parts.push(searchShelf(short, count));
+    short += count;
+    const row = shortRows.shift();
+    if (row !== undefined) parts.push(searchRow(row, true));
+  }
+  for (const n of videos) parts.push(searchRow(n, false));
+  return `<ytd-search role="main"><ytd-two-column-search-results-renderer><div id="primary">
+    <ytd-section-list-renderer><div id="contents"><ytd-item-section-renderer><div id="contents">${parts.join('\n')}</div></ytd-item-section-renderer></div></ytd-section-list-renderer>
+  </div></ytd-two-column-search-results-renderer></ytd-search>`;
+}
+
 const HOME_SHELVES = [9, 9];
 const SUBSCRIPTION_SHORTS = { first: 40, count: 6 };
 
@@ -241,13 +317,28 @@ function watchPage(n: number, withAd: boolean): string {
 }
 
 function guideEntries(tag: string, options: MockOptions): string {
-  const entry = (href: string, label: string, extra = ''): string =>
-    `<${tag}${extra}><a id="endpoint" class="yt-simple-endpoint" href="${href}" title="${label}"><span class="title">${label}</span></a></${tag}>`;
+  const entry = (href: string | null, label: string, extra = ''): string =>
+    `<${tag}${extra}><a id="endpoint" class="yt-simple-endpoint"${href === null ? ' role="link" tabindex="0"' : ` href="${href}"`} title="${label}"><yt-icon class="guide-icon"></yt-icon><span class="title">${label}</span></a></${tag}>`;
   const subscriptions =
     tag === 'ytd-guide-entry-renderer' && options.session === 'logged-in'
       ? `<ytd-guide-section-renderer><h3>${CANARY} Subscriptions</h3>${entry(`/${PLANTED.handle}`, `${CANARY} subscribed channel one`)}${entry(`/channel/${PLANTED.channelId}`, `${CANARY} subscribed channel two`)}</ytd-guide-section-renderer>`
       : '';
-  return `${entry('/', 'Home', ' active')}${entry('/shorts/', 'Shorts', ' data-mock-shorts')}${entry('/feed/subscriptions', 'Subscriptions')}${subscriptions}`;
+  // In the wide layout the Shorts entry of the wide guide is not a link: it has no target to match.
+  const shortsTarget = options.guide === 'wide' && tag === 'ytd-guide-entry-renderer' ? null : '/shorts/';
+  return `${entry('/', 'Home', ' active')}${entry(shortsTarget, 'Shorts', ' data-mock-shorts')}${entry('/feed/subscriptions', 'Subscriptions')}${subscriptions}`;
+}
+
+function guides(options: MockOptions): string {
+  const wideGuide = (hidden: boolean): string =>
+    `<tp-yt-app-drawer id="guide"${hidden ? ' hidden' : ' opened'}><div id="guide-content"><ytd-guide-renderer><div id="sections"><ytd-guide-section-renderer><div id="items">${guideEntries('ytd-guide-entry-renderer', options)}</div></ytd-guide-section-renderer></div></ytd-guide-renderer></div></tp-yt-app-drawer>`;
+  const narrowEntries = guideEntries('ytd-mini-guide-entry-renderer', options);
+  if (options.guide === 'wide') {
+    return `<ytd-mini-guide-renderer hidden><div id="items"></div></ytd-mini-guide-renderer>
+  <template id="mock-mini-guide">${narrowEntries}</template>
+  ${wideGuide(false)}`;
+  }
+  return `<ytd-mini-guide-renderer><div id="items">${narrowEntries}</div></ytd-mini-guide-renderer>
+  ${wideGuide(true)}`;
 }
 
 function shell(options: MockOptions, head: string, page: string): string {
@@ -256,7 +347,7 @@ function shell(options: MockOptions, head: string, page: string): string {
       ? `<button id="avatar-btn" aria-label="${CANARY} Person account menu"><img alt="${CANARY} avatar" src="${escapeHtml(PLANTED.avatarUrl)}"></button><span id="account-name">${CANARY} Person ${PLANTED.email}</span>`
       : `<a href="https://accounts.google.com/ServiceLogin?continue=${CANARY}">Sign in</a>`;
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${CANARY} mock YouTube</title>
+<html lang="en" data-mock-guide="${options.guide ?? 'classic'}"><head><meta charset="utf-8"><title>${CANARY} mock YouTube</title>
 <style>
   ytd-app *:not(script):not(style):not(span):not(a):not(img) { display: block; }
   ytd-app [hidden] { display: none !important; }
@@ -273,8 +364,7 @@ ${head}
       <ytd-topbar-logo-renderer><a id="logo" class="yt-simple-endpoint" href="/" title="${CANARY} YouTube Home"><span>mock</span></a></ytd-topbar-logo-renderer></div>
     <div id="end">${account}</div>
   </div></ytd-masthead></div>
-  <ytd-mini-guide-renderer><div id="items">${guideEntries('ytd-mini-guide-entry-renderer', options)}</div></ytd-mini-guide-renderer>
-  <tp-yt-app-drawer id="guide" hidden><div id="guide-content"><ytd-guide-renderer><div id="sections"><ytd-guide-section-renderer><div id="items">${guideEntries('ytd-guide-entry-renderer', options)}</div></ytd-guide-section-renderer></div></ytd-guide-renderer></div></tp-yt-app-drawer>
+  ${guides(options)}
   <ytd-page-manager id="page-manager">${page}</ytd-page-manager>
 </ytd-app>
 <script src="/mock/app.js"></script>
@@ -284,7 +374,7 @@ ${head}
 // --- Page data, for full loads and for the mock's own in-page navigation -----------------------
 
 interface PageData {
-  kind: 'home' | 'subscriptions' | 'watch';
+  kind: 'home' | 'subscriptions' | 'search' | 'watch';
   url: string;
   html: string;
   data: Obj;
@@ -298,11 +388,20 @@ interface PageData {
 function pageFor(pathAndQuery: string, options: MockOptions, fullLoad: boolean): PageData | undefined {
   const url = new URL(pathAndQuery, 'https://www.youtube.com');
   if (url.pathname === '/')
+    return options.home === 'empty'
+      ? { kind: 'home', url: '/', html: emptyHome(), data: rawEmptyHomeData() }
+      : {
+          kind: 'home',
+          url: '/',
+          html: homeGrid(HOME_SHELVES),
+          data: rawHomeInitialData({ shelves: HOME_SHELVES }),
+        };
+  if (url.pathname === '/results')
     return {
-      kind: 'home',
-      url: '/',
-      html: homeGrid(HOME_SHELVES),
-      data: rawHomeInitialData({ shelves: HOME_SHELVES }),
+      kind: 'search',
+      url: `${url.pathname}${url.search}`,
+      html: searchPage(),
+      data: rawSearchData(SEARCH),
     };
   if (url.pathname === '/feed/subscriptions')
     return {
@@ -370,7 +469,7 @@ function selfSignedCertificate(): { key: Buffer; cert: Buffer; dispose: () => vo
       '-subj',
       '/CN=www.youtube.com',
       '-addext',
-      'subjectAltName=DNS:www.youtube.com,DNS:youtube.com,DNS:m.youtube.com',
+      `subjectAltName=DNS:www.youtube.com,DNS:youtube.com,DNS:m.youtube.com,DNS:${OFFSITE_HOST}`,
     ],
     { stdio: 'ignore' },
   );
@@ -431,6 +530,9 @@ export async function startMock(options: MockOptions): Promise<Mock> {
     const url = new URL(request.url ?? '/', 'https://www.youtube.com');
     requests.push(`${request.method ?? '?'} ${host} ${url.pathname}`);
 
+    // Another site altogether: where a redirected watch page ends up. The kit has no business here.
+    if (host === OFFSITE_HOST)
+      return send(response, 200, 'text/html', '<!doctype html><title>mock: another site</title><p>mock</p>');
     // The bare and mobile hosts answer the way the plan assumes YouTube does: a redirect to www.
     if (host !== 'www.youtube.com') {
       send(response, 301, 'text/plain', '', {
@@ -464,6 +566,8 @@ export async function startMock(options: MockOptions): Promise<Mock> {
         `<!doctype html><title>${CANARY} mock Shorts player</title><ytd-app><ytd-shorts><ytd-reel-video-renderer></ytd-reel-video-renderer></ytd-shorts></ytd-app>`,
       );
     }
+    if (options.watchRedirect === true && url.pathname === '/watch' && request.method === 'GET')
+      return send(response, 302, 'text/plain', '', { location: `https://${OFFSITE_HOST}/sorry/index` });
     const page =
       request.method === 'GET' ? pageFor(`${url.pathname}${url.search}`, options, true) : undefined;
     if (page === undefined)
@@ -487,7 +591,7 @@ export async function startMock(options: MockOptions): Promise<Mock> {
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
-  const map = ['www.youtube.com', 'youtube.com', 'm.youtube.com']
+  const map = ['www.youtube.com', 'youtube.com', 'm.youtube.com', OFFSITE_HOST]
     .map((name) => `MAP ${name} 127.0.0.1:${port}`)
     .join(', ');
 

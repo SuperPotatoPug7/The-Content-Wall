@@ -23,6 +23,7 @@ import {
   rawNavFinish,
   rawNavStart,
   rawPlayerResponse,
+  rawSearchData,
   rawWatchNextData,
 } from './helpers/raw-samples.ts';
 
@@ -74,6 +75,15 @@ describe('shelves', () => {
     expect(shelves).toHaveLength(1);
     expect(shelves[0]).toMatchObject({ container: 'reelShelfRenderer', branded: true });
     expect(shelves[0]?.items.map((item) => item.videoId)).toEqual([30, 31, 32, 33].map(rawId));
+  });
+
+  it('finds the shelves of a search page, which carry no icon', () => {
+    const shelves = extractShortsShelves(rawSearchData({ shelves: [5, 3] }));
+    expect(shelves.map((shelf) => [shelf.container, shelf.branded, shelf.items.length])).toEqual([
+      ['gridShelfViewModel', false, 5],
+      ['gridShelfViewModel', false, 3],
+    ]);
+    expect(shelves[1]?.items[0]?.videoId).toBe(rawId(6));
   });
 
   it('builds the wall list across shelves, without duplicates, capped', () => {

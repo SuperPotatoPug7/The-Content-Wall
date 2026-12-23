@@ -4,12 +4,27 @@
   "version": "0.1.0",
   "description": "Development tool. Runs one scripted capture on YouTube and exports a sanitised report. Remove it after use.",
   "minimum_chrome_version": "111",
-  "permissions": ["storage", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback"],
+  "permissions": [
+    "storage",
+    "alarms",
+    "declarativeNetRequestWithHostAccess",
+    "declarativeNetRequestFeedback"
+  ],
   "host_permissions": ["https://www.youtube.com/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Content Wall capture kit" },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Content Wall capture kit"
+  },
   "declarative_net_request": {
-    "rule_resources": [{ "id": "shorts", "enabled": false, "path": "rules/shorts-redirect.json" }]
+    "rule_resources": [
+      {
+        "id": "shorts",
+        "enabled": false,
+        "path": "rules/shorts-redirect.json"
+      }
+    ]
   },
   "content_scripts": [
     {
@@ -18,6 +33,10 @@
       "world": "MAIN",
       "run_at": "document_start"
     },
-    { "matches": ["https://www.youtube.com/*"], "js": ["isolated.js"], "run_at": "document_start" }
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["isolated.js"],
+      "run_at": "document_start"
+    }
   ]
 }

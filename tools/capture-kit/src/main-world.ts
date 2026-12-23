@@ -18,11 +18,13 @@
 import { isVideoId, SELECTORS } from '../../../src/yt/adapters.ts';
 import { createContext, sanitize } from '../../sanitizer/sanitize.ts';
 import { keepEnum } from '../../sanitizer/synth.ts';
+import { describeElement } from './domtools.ts';
 import { guarded, RawStrings } from './guard.ts';
 import { CHANNEL, type MainOp, type MainRequest, type MainResponse } from './protocol.ts';
 import {
   describePlayerResponse,
   describeShortsData,
+  describeVideoRows,
   jsonLength,
   keyTree,
   longIdsIn,
@@ -292,7 +294,10 @@ async function waitForGlobal(name: string, waitMs: number): Promise<unknown> {
 
 const lastNav = (type: string): NavRecord | undefined => navs.findLast((nav) => nav.type === type);
 
-async function pageInfo(): Promise<unknown> {
+async function pageInfo(args: Obj): Promise<unknown> {
+  // The page fills its configuration in a moment after the script that defines it has run.
+  const deadline = performance.now() + Number(args.waitMs ?? 0);
+  while (typeof ytcfgGet('LOGGED_IN') !== 'boolean' && performance.now() < deadline) await sleep(100);
   checkMarks();
   const context = ytcfgGet('INNERTUBE_CONTEXT');
   const loggedIn = ytcfgGet('LOGGED_IN');
@@ -334,7 +339,7 @@ async function initialData(args: Obj): Promise<unknown> {
   seen.addDocument(raw);
   const exported = {
     fixture: sanitize('initial-data', raw, createContext()) ?? null,
-    shape: describeShortsData(raw),
+    shape: { ...describeShortsData(raw), videoRows: describeVideoRows(raw) },
   };
   return {
     present: true,
@@ -445,29 +450,44 @@ function hrefShape(element: Element | null): string {
   return 'other';
 }
 
-/** The guide entries, read through the data YouTube's own elements hold, to find the Shorts entry without its label. */
+/**
+ * The guide entries, read through the data YouTube's own elements hold, to find the Shorts entry
+ * without its label. Only entries that carry a system icon are described or counted: the others
+ * are an account's subscriptions.
+ */
 function guide(): unknown {
   const entries = [...document.querySelectorAll('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')];
-  const counts: Record<string, number> = {};
+  const shown: Record<string, boolean> = {};
+  const icons: Record<string, string[]> = {};
+  const positions: Record<string, number> = {};
   const shorts: unknown[] = [];
+  let reference: unknown = null;
   for (const entry of entries) {
     const tag = entry.localName;
-    counts[tag] = (counts[tag] ?? 0) + 1;
+    // The entry's place among the elements of its kind: how the isolated world finds the same element.
+    const index = positions[tag] ?? 0;
+    positions[tag] = index + 1;
+    const displayed = entry.getClientRects().length > 0;
+    shown[tag] = (shown[tag] ?? false) || displayed;
     const data = (entry as unknown as Obj).data;
     const endpoint = dig(data, 'navigationEndpoint');
     const url = dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'url');
     const iconType = keepEnum('iconType', dig(data, 'icon', 'iconType')) ?? null;
+    if (iconType === null) continue;
+    const list = (icons[tag] ??= []);
+    if (list.length < 14) list.push(iconType);
     const anchor = entry.querySelector('a');
     const isShorts =
       isObj(dig(endpoint, 'reelWatchEndpoint')) ||
       (typeof url === 'string' && url.startsWith('/shorts')) ||
       hrefShape(anchor).startsWith('/shorts') ||
-      (iconType !== null && /SHORTS/.test(iconType));
-    if (!isShorts || shorts.length >= 6) continue;
-    shorts.push({
+      /SHORTS/.test(iconType);
+    const describe = (): unknown => ({
       tag,
-      hasData: isObj(data),
+      index,
+      displayed,
       iconType,
+      positionAmongIcons: list.length,
       reelWatchEndpoint: isObj(dig(endpoint, 'reelWatchEndpoint')),
       webPageType:
         keepEnum('webPageType', dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'webPageType')) ??
@@ -480,15 +500,20 @@ function guide(): unknown {
               ? '/shorts/{id}'
               : 'other'
           : 'none',
+      dataKeys: keyTree(data, 4),
       anchorHref: hrefShape(anchor),
       anchorAttributes: attributeNames(anchor),
       entryAttributes: attributeNames(entry),
+      element: describeElement(entry, true),
+      inside: [...entry.querySelectorAll('*')].slice(0, 24).map((child) => describeElement(child, true)),
       matchesSelector: entry.matches(
         tag === 'ytd-guide-entry-renderer' ? SELECTORS.guideShortsEntry : SELECTORS.miniGuideShortsEntry,
       ),
     });
+    if (isShorts && shorts.length < 6) shorts.push(describe());
+    else if (!isShorts && reference === null && tag === 'ytd-guide-entry-renderer') reference = describe();
   }
-  return { entries: counts, shorts };
+  return { shown, icons, shorts, reference };
 }
 
 /** Asks YouTube's own router for an in-page navigation to a watch page, the way a click inside the app does. */
@@ -556,7 +581,7 @@ async function handle(op: MainOp, args: Obj): Promise<unknown> {
     case 'status':
       return status(args);
     case 'page-info':
-      return pageInfo();
+      return pageInfo(args);
     case 'initial-data':
       return initialData(args);
     case 'player-response':

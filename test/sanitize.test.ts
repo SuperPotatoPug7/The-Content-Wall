@@ -14,11 +14,13 @@ import { findAll } from '../src/shared/parse/findAll.ts';
 import {
   CANARY,
   plantedValues,
+  rawEmptyHomeData,
   rawHomeInitialData,
   rawId,
   rawNavFinish,
   rawNavStart,
   rawPlayerResponse,
+  rawSearchData,
   rawWatchNextData,
 } from './helpers/raw-samples.ts';
 
@@ -173,6 +175,42 @@ describe('sanitize: home page data', () => {
     });
     expect(lockup?.thumbnailViewModel).toBeUndefined();
     expect(lockup?.accessibilityText).toBe('Synthetic accessibility text 1');
+  });
+});
+
+describe('sanitize: search page data', () => {
+  const raw = rawSearchData({ shelves: [5, 5, 5] });
+  const out = sanitize('initial-data', raw);
+
+  it('keeps the Shorts shelves with their items, and the rows around them as empty stubs', () => {
+    const shelves = findAll(out, 'gridShelfViewModel') as Record<string, any>[];
+    expect(shelves.map((shelf) => lockups(shelf).length)).toEqual([5, 5, 5]);
+    // Nothing of a shelf but its items survives: no header, no buttons, no layout settings.
+    for (const shelf of shelves) expect(Object.keys(shelf)).toEqual(['contents']);
+    const rows = findAll(out, 'videoRenderer');
+    expect(rows).toHaveLength(9);
+    for (const row of rows) expect(row).toEqual({});
+  });
+
+  it('drops the fields a search item has on top of a home item', () => {
+    for (const lockup of lockups(out)) {
+      expect(Object.keys(lockup).sort()).toEqual([
+        'accessibilityText',
+        'entityId',
+        'onTap',
+        'overlayMetadata',
+        'thumbnailViewModel',
+      ]);
+    }
+  });
+
+  it('lets no planted value through, and is a fixed point', () => {
+    expectClean(out);
+    expect(sanitize('initial-data', out)).toEqual(out);
+  });
+
+  it('leaves nothing of a home page that has no feed', () => {
+    expect(sanitize('initial-data', rawEmptyHomeData())).toBeUndefined();
   });
 });
 

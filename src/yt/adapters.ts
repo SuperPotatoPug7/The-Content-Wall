@@ -21,6 +21,8 @@ export const SELECTORS = {
   /** Fallback mount point when no shelf slot appears. */
   homeGrid: 'ytd-rich-grid-renderer',
   shortsTileLink: 'ytm-shorts-lockup-view-model a.reel-item-endpoint[href^="/shorts/"]',
+  /** A shelf of Shorts on the search page. Search is a later surface; the selector is kept for the fixtures. */
+  searchShelf: 'grid-shelf-view-model',
   watchSidebar: '#secondary #secondary-inner',
   watchSidebarResults: 'ytd-watch-next-secondary-results-renderer',
   watchSidebarShelf: 'ytd-reel-shelf-renderer',

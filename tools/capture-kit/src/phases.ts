@@ -21,8 +21,8 @@ import {
   recordPageStrings,
 } from './domtools.ts';
 import {
+  assertCurrent,
   describeError,
-  loadRun,
   localDate,
   marker,
   note,
@@ -31,11 +31,20 @@ import {
   saveRun,
   seen,
   sleep,
+  StaleDocument,
   until,
   updateReport,
 } from './env.ts';
 import { guarded, RawStrings } from './guard.ts';
-import { PHASES, STORAGE, type Phase, type ReportFixture, type RunState } from './protocol.ts';
+import {
+  AD_HUNT_LIMIT,
+  nextPhase,
+  SEARCH_PATH,
+  STORAGE,
+  type Phase,
+  type ReportFixture,
+  type RunState,
+} from './protocol.ts';
 
 interface Outcome {
   next: Phase;
@@ -43,6 +52,10 @@ interface Outcome {
   load?: string;
   priv?: RunState['priv'];
   attempts?: RunState['attempts'];
+  idsFrom?: RunState['idsFrom'];
+  adHunt?: number;
+  /** The same phase goes on with another video: its time limit starts again. */
+  restartClock?: boolean;
 }
 
 interface PhaseContext {
@@ -59,8 +72,6 @@ interface StepResult {
 
 type Info = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- loose JSON from the page world
 
-const nextOf = (phase: Phase): Phase =>
-  PHASES[Math.min(PHASES.indexOf(phase) + 1, PHASES.length - 1)] ?? 'done';
 const tally = (values: readonly unknown[]): Record<string, number> => {
   const counts: Record<string, number> = {};
   for (const value of values) counts[String(value)] = (counts[String(value)] ?? 0) + 1;
@@ -77,11 +88,23 @@ const mainVideo = (): HTMLVideoElement | null =>
   document.querySelector<HTMLVideoElement>(SELECTORS.mainVideo);
 const watchId = (): string | null =>
   location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : null;
+const watchUrl = (id: string, marked = false): string => `/watch?v=${id}${marked ? '&cw_src=shorts' : ''}`;
+/** The kind of page the tab is on, never its address. */
+const pageKind = (): string => {
+  const path = location.pathname;
+  if (path === '/') return 'home';
+  if (path === '/watch') return 'watch';
+  if (path === '/results') return 'results';
+  if (path.startsWith('/feed/')) return 'feed';
+  if (path.startsWith('/shorts')) return 'shorts';
+  return 'other';
+};
 
 let session: Session | null = null;
 
 async function detectSession(): Promise<Info> {
-  const info = await rpc<Info>('page-info');
+  // The page fills in its configuration a moment after the document starts: wait for it.
+  const info = await rpc<Info>('page-info', { waitMs: 12_000 }, 25_000);
   if (info.loggedIn === true) session = 'logged-in';
   else if (info.loggedIn === false) session = 'logged-out';
   else if (document.querySelector('ytd-masthead #avatar-btn')) session = 'logged-in';
@@ -92,13 +115,14 @@ async function detectSession(): Promise<Info> {
   return info;
 }
 
-async function save(phase: Phase, step: StepResult): Promise<void> {
+/** Adds a step's fixtures and spike results to the report, under `key` (a phase name, as a rule). */
+async function save(key: string, step: StepResult): Promise<void> {
   await updateReport((report) => {
     for (const fixture of step.fixtures) {
       report.fixtures = report.fixtures.filter((existing) => existing.name !== fixture.name);
       report.fixtures.push(fixture);
     }
-    report.spikes[phase] = { ...(report.spikes[phase] as object | undefined), ...step.spikes };
+    report.spikes[key] = { ...(report.spikes[key] as object | undefined), ...step.spikes };
   });
 }
 
@@ -147,13 +171,18 @@ async function capturePageData(
   return answer.private ?? { shortIds: [], longIds: [] };
 }
 
-async function capturePlayer(step: StepResult, label: string, source: 'page' | 'nav'): Promise<void> {
+async function capturePlayer(
+  step: StepResult,
+  label: string,
+  source: 'page' | 'nav',
+  withFixture = true,
+): Promise<void> {
   const answer = await rpc<Info>('player-response', { source, waitMs: source === 'page' ? 4000 : 0 });
   if (!answer.present) {
     step.spikes.player = { present: false };
     return;
   }
-  fixture(step, 'player-response', label, answer.export?.fixture);
+  if (withFixture) fixture(step, 'player-response', label, answer.export?.fixture);
   step.spikes.player = answer.export?.refusedByGuard
     ? { refusedByGuard: answer.export.refusedByGuard }
     : answer.export?.shape;
@@ -219,7 +248,12 @@ async function settle(since: number): Promise<void> {
 }
 
 /** Turns the page world's timeline into fixtures for the navigation events and into playback timings. */
-async function captureTimeline(step: StepResult, label: string, since: number): Promise<void> {
+async function captureTimeline(
+  step: StepResult,
+  label: string,
+  since: number,
+  withFixtures = true,
+): Promise<void> {
   const timeline = await rpc<Info>('timeline', { since }, 60_000);
   const navs = timeline.navs as Info[];
   const media = timeline.media as Info[];
@@ -237,7 +271,11 @@ async function captureTimeline(step: StepResult, label: string, since: number): 
       ...(nav.keys ? { keys: nav.keys } : {}),
       ...(nav.refusedByGuard ? { refusedByGuard: nav.refusedByGuard } : {}),
     });
-    if (nav.fixture && (nav.type === 'yt-navigate-start' || nav.type === 'yt-navigate-finish')) {
+    if (
+      withFixtures &&
+      nav.fixture &&
+      (nav.type === 'yt-navigate-start' || nav.type === 'yt-navigate-finish')
+    ) {
       const short = nav.type === 'yt-navigate-start' ? 'nav-start' : 'nav-finish';
       const seenBefore = named.get(short) ?? 0;
       named.set(short, seenBefore + 1);
@@ -315,10 +353,28 @@ function captureDom(
   step.spikes.dom = rest;
 }
 
+/** The buttons of a shelf that are not part of an item, each with three ancestors: where "show more" lives. */
+const shelfButtons = (shelf: Element, itemSelector: string): string[] =>
+  [...shelf.querySelectorAll('button')]
+    .filter((button) => button.closest(itemSelector) === null)
+    .slice(0, 6)
+    .map((button) =>
+      [
+        button,
+        button.parentElement,
+        button.parentElement?.parentElement,
+        button.parentElement?.parentElement?.parentElement,
+      ]
+        .filter((element): element is HTMLElement => element instanceof HTMLElement)
+        .map((element) => describeElement(element, true))
+        .join(' < '),
+    );
+
 function captureGridDom(step: StepResult, label: string, realIds: readonly string[]): void {
   const grid = document.querySelector(SELECTORS.homeGrid);
   const shelves = [...document.querySelectorAll(SELECTORS.homeShelf)].slice(0, 4);
-  const kept: Element[] = [...shelves];
+  // The grid itself is kept too, so that a page without a feed still leaves a skeleton.
+  const kept: Element[] = grid === null ? [...shelves] : [grid, ...shelves];
   for (const shelf of shelves) kept.push(...[...shelf.querySelectorAll('a[href^="/shorts"]')].slice(0, 12));
   const ordinary = [...(grid?.querySelectorAll('ytd-rich-item-renderer') ?? [])]
     .filter((item) => item.closest(SELECTORS.homeShelf) === null)
@@ -335,29 +391,64 @@ function captureGridDom(step: StepResult, label: string, realIds: readonly strin
       itemsWithHiddenAttribute: items.filter((item) => item.hasAttribute('hidden')).length,
       tiles: count('ytm-shorts-lockup-view-model', shelf),
       tileLinks: count(SELECTORS.shortsTileLink, shelf),
-      buttons: [...shelf.querySelectorAll('button')]
-        .filter((button) => button.closest('ytd-rich-item-renderer') === null)
-        .slice(0, 6)
-        .map((button) =>
-          [
-            button,
-            button.parentElement,
-            button.parentElement?.parentElement,
-            button.parentElement?.parentElement?.parentElement,
-          ]
-            .filter((element): element is HTMLElement => element instanceof HTMLElement)
-            .map((element) => describeElement(element, true))
-            .join(' < '),
-        ),
+      buttons: shelfButtons(shelf, 'ytd-rich-item-renderer'),
+      customElements: customElementsIn(shelf, 30),
+    };
+  });
+  const browse = grid?.closest('ytd-browse') ?? null;
+  captureDom(
+    step,
+    label,
+    browse ?? grid,
+    kept,
+    {
+      shelves: shelfShapes,
+      gridItems: count('ytd-rich-item-renderer', grid ?? document),
+      // What the page is made of, by element name: a browser without watch history gets no feed.
+      pageElements: customElementsIn(browse ?? grid ?? document.body, 40),
+    },
+    realIds,
+  );
+}
+
+const SEARCH_TILE = 'ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model';
+
+/** The search page: its Shorts shelves, and the rows that list a Short as if it were a video. */
+function captureSearchDom(step: StepResult, label: string, realIds: readonly string[]): void {
+  const root =
+    document.querySelector('ytd-search') ?? document.querySelector('ytd-two-column-search-results-renderer');
+  const shelves = [...document.querySelectorAll(SELECTORS.searchShelf)].slice(0, 3);
+  const kept: Element[] = [...shelves];
+  for (const shelf of shelves) kept.push(...[...shelf.querySelectorAll('a[href^="/shorts"]')].slice(0, 8));
+  const rows = [...document.querySelectorAll('ytd-video-renderer')];
+  const isShortRow = (row: Element): boolean => row.querySelector('a[href^="/shorts/"]') !== null;
+  const shortRows = rows.filter(isShortRow);
+  const longRows = rows.filter((row) => !isShortRow(row));
+  for (const row of [...longRows.slice(0, 2), ...shortRows.slice(0, 2)])
+    kept.push(row.querySelector('a#thumbnail') ?? row);
+
+  const shelfShapes = shelves.map((shelf) => {
+    const tiles = [...shelf.querySelectorAll('ytm-shorts-lockup-view-model')];
+    return {
+      element: describeElement(shelf, true),
+      inside: describeElement(shelf.parentElement ?? shelf),
+      tiles: tiles.length,
+      tilesDisplayed: tiles.filter(isDisplayed).length,
+      tileLinks: count(SELECTORS.shortsTileLink, shelf),
+      buttons: shelfButtons(shelf, SEARCH_TILE),
       customElements: customElementsIn(shelf, 30),
     };
   });
   captureDom(
     step,
     label,
-    grid?.closest('ytd-browse') ?? grid,
+    root,
     kept,
-    { shelves: shelfShapes, gridItems: count('ytd-rich-item-renderer', grid ?? document) },
+    {
+      shelves: shelfShapes,
+      videoRows: { total: rows.length, linkingToShorts: shortRows.length },
+      reelShelves: count(SELECTORS.watchSidebarShelf),
+    },
     realIds,
   );
 }
@@ -440,69 +531,105 @@ async function showMore(): Promise<unknown> {
   return { shelf: true, button: true, before, after, restoredTo: displayed() };
 }
 
-/** Section 7.2, guide entries: collapsed and expanded, found by link target and by YouTube's own data. */
-async function guideProbe(step: StepResult): Promise<void> {
-  const displayedEntries = (): number =>
-    [...document.querySelectorAll('ytd-guide-entry-renderer')].filter(isDisplayed).length;
-  const before = {
-    expandedEntries: count('ytd-guide-entry-renderer'),
-    expandedDisplayed: displayedEntries(),
-    miniEntries: count('ytd-mini-guide-entry-renderer'),
+const GUIDE_ENTRY = 'ytd-guide-entry-renderer';
+const MINI_ENTRY = 'ytd-mini-guide-entry-renderer';
+const displayedCount = (selector: string): number =>
+  [...document.querySelectorAll(selector)].filter(isDisplayed).length;
+
+/** One look at the guide as it is now: counts, selector matches, YouTube's own data for the entries, skeletons. */
+async function guideSnapshot(pageStrings: RawStrings): Promise<Info> {
+  const data = await rpc<Info>('guide').catch((error: unknown) => ({ error: describeError(error) }) as Info);
+  const expanded = [...document.querySelectorAll(GUIDE_ENTRY)];
+  const mini = [...document.querySelectorAll(MINI_ENTRY)];
+  // The Shorts entries: by link target, and by the position the page world reported for the Shorts icon.
+  const shortsAmong = (tag: string, entries: Element[]): Element[] => {
+    const found = new Set(entries.filter((entry) => entry.querySelector('a[href^="/shorts"]') !== null));
+    for (const described of Array.isArray(data.shorts) ? (data.shorts as Info[]) : []) {
+      const entry =
+        described.tag === tag && Number.isInteger(described.index) ? entries[described.index] : undefined;
+      if (entry !== undefined) found.add(entry);
+    }
+    return [...found];
   };
-  let toggled = false;
+  const tree = (rootSelector: string, entries: Element[], shorts: Element[]): DomNode | null => {
+    const root = document.querySelector(rootSelector);
+    if (root !== null) recordPageStrings(root, pageStrings);
+    // Only the first entries and the Shorts entry are kept: the rest of the guide lists an account's subscriptions.
+    const kept = [...entries.slice(0, 3), ...shorts].flatMap((entry) => [entry, entry.querySelector('a')]);
+    return sanitizeTree(root, kept) ?? null;
+  };
+  const expandedShorts = shortsAmong(GUIDE_ENTRY, expanded);
+  const miniShorts = shortsAmong(MINI_ENTRY, mini);
+  return {
+    expandedEntries: expanded.length,
+    expandedDisplayed: expanded.filter(isDisplayed).length,
+    miniEntries: mini.length,
+    miniDisplayed: mini.filter(isDisplayed).length,
+    selectorMatches: {
+      guideShortsEntry: count(SELECTORS.guideShortsEntry),
+      miniGuideShortsEntry: count(SELECTORS.miniGuideShortsEntry),
+    },
+    shortsEntries: {
+      expanded: expandedShorts.map((entry) => describeElement(entry, true)),
+      mini: miniShorts.map((entry) => describeElement(entry, true)),
+    },
+    links: anchorChains(
+      document,
+      'ytd-guide-renderer a[href^="/shorts"], ytd-mini-guide-renderer a[href^="/shorts"]',
+      6,
+    ),
+    data,
+    expandedTree: tree('ytd-guide-renderer', expanded, expandedShorts),
+    miniTree: tree('ytd-mini-guide-renderer', mini, miniShorts),
+  };
+}
+
+/**
+ * Section 7.2, guide entries. The guide is looked at as it is found, then once more after one press
+ * of its button (which swaps the wide guide and the narrow one), and the button is pressed again to
+ * leave the guide as it was.
+ */
+async function guideProbe(step: StepResult): Promise<void> {
+  const pageStrings = new RawStrings();
   const toggle = document.querySelector<HTMLElement>(
     'ytd-masthead #guide-button button, ytd-masthead #guide-button',
   );
-  if (before.expandedDisplayed === 0 && toggle !== null) {
+  const shown = (): string => `${displayedCount(GUIDE_ENTRY) > 0} ${displayedCount(MINI_ENTRY) > 0}`;
+  const initial = await guideSnapshot(pageStrings);
+  let afterToggle: Info | null = null;
+  let toggled = false;
+  let restored: boolean | null = null;
+  if (toggle !== null) {
+    const before = shown();
     toggle.click();
-    toggled = await until(() => displayedEntries() > 0, 4000);
-    await sleep(400);
+    toggled = await until(() => shown() !== before, 4000);
+    await sleep(600);
+    afterToggle = await guideSnapshot(pageStrings);
+    toggle.click(); // leave the guide as it was found
+    restored = await until(() => shown() === before, 4000);
+    await sleep(300);
   }
-  const data = await rpc<Info>('guide').catch((error: unknown) => ({ error: describeError(error) }));
-  const expanded = [...document.querySelectorAll('ytd-guide-entry-renderer')];
-  const mini = [...document.querySelectorAll('ytd-mini-guide-entry-renderer')];
-  const withShorts = (entries: Element[]): Element[] =>
-    entries.filter((entry) => entry.querySelector('a[href^="/shorts"]') !== null);
-  const pageStrings = new RawStrings();
-  for (const root of [
-    document.querySelector('ytd-guide-renderer'),
-    document.querySelector('ytd-mini-guide-renderer'),
-  ])
-    if (root) recordPageStrings(root, pageStrings);
-  // Only the first entries and the Shorts entry are kept: the rest of the guide lists an account's subscriptions.
-  const expandedTree = sanitizeTree(
-    document.querySelector('ytd-guide-renderer'),
-    [...expanded.slice(0, 3), ...withShorts(expanded)].flatMap((entry) => [entry, entry.querySelector('a')]),
-  );
-  const miniTree = sanitizeTree(
-    document.querySelector('ytd-mini-guide-renderer'),
-    [...mini.slice(0, 3), ...withShorts(mini)].flatMap((entry) => [entry, entry.querySelector('a')]),
-  );
+  const states = afterToggle === null ? [initial] : [initial, afterToggle];
+  // The skeleton of each guide comes from the state that shows it, when one does.
+  const pick = (
+    tree: 'expandedTree' | 'miniTree',
+    displayed: 'expandedDisplayed' | 'miniDisplayed',
+  ): unknown =>
+    (states.find((state) => state[displayed] > 0 && state[tree] !== null) ??
+      states.find((state) => state[tree] !== null))?.[tree] ?? null;
+  const withoutTrees = ({ expandedTree: _expanded, miniTree: _mini, ...rest }: Info): Info => rest;
   const exported = guarded(
     {
-      expandedTree: expandedTree ?? null,
-      miniTree: miniTree ?? null,
-      before,
-      openedByKit: toggled,
-      after: { expandedEntries: expanded.length, expandedDisplayed: displayedEntries() },
-      selectorMatches: {
-        guideShortsEntry: count(SELECTORS.guideShortsEntry),
-        miniGuideShortsEntry: count(SELECTORS.miniGuideShortsEntry),
-      },
-      expandedShortsEntries: withShorts(expanded).map((entry) => describeElement(entry)),
-      links: anchorChains(
-        document,
-        'ytd-guide-renderer a[href^="/shorts"], ytd-mini-guide-renderer a[href^="/shorts"]',
-        6,
-      ),
-      data,
+      expandedTree: pick('expandedTree', 'expandedDisplayed'),
+      miniTree: pick('miniTree', 'miniDisplayed'),
+      toggleFound: toggle !== null,
+      toggledByKit: toggled,
+      restored,
+      initial: withoutTrees(initial),
+      afterToggle: afterToggle === null ? null : withoutTrees(afterToggle),
     },
     pageStrings,
   );
-  if (toggled && toggle !== null) {
-    toggle.click(); // leave the guide as it was found
-    await sleep(300);
-  }
   if ('refusedByGuard' in exported) {
     step.spikes.guide = exported;
     return;
@@ -672,13 +799,26 @@ async function advanceControl(): Promise<unknown> {
 // Phases.
 // ---------------------------------------------------------------------------------------------
 
+async function runBenchmark(key: string, run: RunState, shortIds: readonly string[]): Promise<void> {
+  const bench: StepResult = { fixtures: [], spikes: {} };
+  bench.spikes.benchmark = await benchmark(run, shortIds).catch((error: unknown) => ({
+    error: describeError(error),
+  }));
+  await save(key, bench);
+}
+
 async function home(run: RunState): Promise<Outcome> {
   if (location.pathname !== '/') return reload(run, 'home', '/');
   const step: StepResult = { fixtures: [], spikes: {} };
   const info = await detectSession();
   step.spikes.info = info;
   const priv = await capturePageData(step, 'home', 'page', 15_000);
-  const hasShelf = await until(() => document.querySelector(SELECTORS.homeShelf) !== null, 12_000);
+  const hasShorts = priv.shortIds.length > 0;
+  // A browser without watch history gets a home page without a feed: no long wait for a shelf then.
+  const hasShelf = await until(
+    () => document.querySelector(SELECTORS.homeShelf) !== null,
+    hasShorts ? 12_000 : 4000,
+  );
   step.spikes.shelfAppeared = hasShelf;
   await sleep(1500);
   const realIds = [...priv.shortIds, ...priv.longIds];
@@ -692,12 +832,13 @@ async function home(run: RunState): Promise<Outcome> {
   });
   await save('home', more);
 
-  const bench: StepResult = { fixtures: [], spikes: {} };
-  bench.spikes.benchmark = await benchmark(run, priv.shortIds).catch((error: unknown) => ({
-    error: describeError(error),
-  }));
-  await save('home', bench);
-  return { next: 'subscriptions', load: '/feed/subscriptions', priv };
+  if (hasShorts) await runBenchmark('home', run, priv.shortIds);
+  return {
+    next: 'subscriptions',
+    load: '/feed/subscriptions',
+    priv,
+    idsFrom: hasShorts ? 'home' : null,
+  };
 }
 
 async function subscriptions(run: RunState): Promise<Outcome> {
@@ -713,18 +854,50 @@ async function subscriptions(run: RunState): Promise<Outcome> {
   captureGridDom(step, 'subscriptions-grid', [...priv.shortIds, ...priv.longIds, ...run.priv.shortIds]);
   await save('subscriptions', step);
   const first = run.priv.shortIds[0];
+  // The search is made only when the home page showed no Shorts. The lab's throwaway profile always makes it.
+  if (first === undefined || run.mode === 'lab') return { next: 'search', load: SEARCH_PATH };
+  return { next: 'watch-short', load: watchUrl(first, true) };
+}
+
+/** One search, for a page with Shorts on it when the home page has none. */
+async function search(run: RunState): Promise<Outcome> {
+  if (location.pathname !== '/results') return reload(run, 'search', SEARCH_PATH);
+  const step: StepResult = { fixtures: [], spikes: {} };
+  step.spikes.info = await detectSession();
+  const found = await capturePageData(step, 'search', 'page', 15_000);
+  step.spikes.shelfAppeared = await until(
+    () => document.querySelector(SELECTORS.searchShelf) !== null,
+    found.shortIds.length > 0 ? 12_000 : 4000,
+  );
+  await sleep(1500);
+  captureSearchDom(step, 'search-results', [
+    ...found.shortIds,
+    ...found.longIds,
+    ...run.priv.shortIds,
+    ...run.priv.longIds,
+  ]);
+  await save('search', step);
+
+  // The home page's videos are used when it had any. Otherwise the run goes on with what the search found.
+  const fromHome = run.priv.shortIds.length > 0;
+  const priv = fromHome ? run.priv : found;
+  if (!fromHome && found.shortIds.length > 0) await runBenchmark('search', run, found.shortIds);
+  const idsFrom = fromHome ? 'home' : found.shortIds.length > 0 ? 'search' : null;
+  const first = priv.shortIds[0];
   if (first === undefined) {
-    await note('no Shorts were found on the home page, so the Shorts phases were skipped');
-    const long = run.priv.longIds[0];
-    return long === undefined ? { next: 'done' } : { next: 'cold-long', load: `/watch?v=${long}` };
+    await note('no Shorts were found on the home page or by the search, so the Shorts steps were left out');
+    const long = priv.longIds[1] ?? priv.longIds[0];
+    return long === undefined
+      ? { next: 'done', priv, idsFrom }
+      : { next: 'cold-long', load: watchUrl(long), priv, idsFrom };
   }
-  return { next: 'watch-short', load: `/watch?v=${first}&cw_src=shorts` };
+  return { next: 'watch-short', load: watchUrl(first, true), priv, idsFrom };
 }
 
 async function watchShort(run: RunState): Promise<Outcome> {
   const id = run.priv.shortIds[0];
   if (id === undefined) return { next: 'cold-long' };
-  if (watchId() !== id) return reload(run, 'watch-short', `/watch?v=${id}&cw_src=shorts`);
+  if (watchId() !== id) return reload(run, 'watch-short', watchUrl(id, true));
   const step: StepResult = { fixtures: [], spikes: {} };
   await detectSession();
   step.spikes.playback = await waitForContent(0, 30_000);
@@ -783,9 +956,40 @@ async function inPageNavigation(
   return { since, finished, action };
 }
 
+/**
+ * The in-page steps normally follow one another in one document. After a step that had to be given
+ * up they start in a new one, and wait for YouTube's app to announce its first page.
+ */
+async function appReady(context: PhaseContext): Promise<boolean> {
+  if (!context.fresh) return true;
+  const ready = await until(() => seen.navFinishes > 0 && document.querySelector('ytd-app') !== null, 12_000);
+  await sleep(800);
+  return ready;
+}
+
+const AD_CONTAINERS =
+  'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-video-renderer, ytd-promoted-sparkles-web-renderer, ytd-search-pyv-renderer, ytd-display-ad-renderer, ytd-companion-slot-renderer, #player-ads';
+
+/** A link to an ordinary video that a person could click here: a recommendation next to the player, else any. */
+function ordinaryVideoLink(): { anchor: HTMLAnchorElement; where: string } | undefined {
+  // Never a playlist, and never anything inside an advertisement.
+  const usable = (candidate: HTMLAnchorElement): boolean =>
+    !(candidate.getAttribute('href') ?? '').includes('list=') &&
+    candidate.closest(AD_CONTAINERS) === null &&
+    isDisplayed(candidate);
+  const first = (selector: string): HTMLAnchorElement | undefined =>
+    [...document.querySelectorAll<HTMLAnchorElement>(selector)].find(usable);
+  const recommended = first(`${SELECTORS.watchSidebar} a[href^="/watch?v="]`);
+  if (recommended) return { anchor: recommended, where: 'clicked-a-recommendation' };
+  const listed =
+    first('ytd-page-manager ytd-video-renderer a#thumbnail[href^="/watch?v="]') ??
+    first('ytd-page-manager a[href^="/watch?v="]');
+  return listed ? { anchor: listed, where: 'clicked-a-video-link' } : undefined;
+}
+
 async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome> {
   const step: StepResult = { fixtures: [], spikes: {} };
-  if (context.fellBack || context.fresh) {
+  if (context.fellBack) {
     step.spikes.arrivedByFullLoad = true;
     step.spikes.playback = await waitForContent(0, 30_000);
     await settle(0);
@@ -793,22 +997,23 @@ async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome>
     await save('inapp-long', step);
     return { next: 'inapp-back' };
   }
+  step.spikes.startedOn = pageKind();
+  step.spikes.appReady = await appReady(context);
   const before = mainVideo();
   const loopBefore = before?.loop ?? null;
-  await until(() => document.querySelector(`${SELECTORS.watchSidebar} a[href^="/watch?v="]`) !== null, 8000);
-  const anchor = [
-    ...document.querySelectorAll<HTMLAnchorElement>(`${SELECTORS.watchSidebar} a[href^="/watch?v="]`),
-  ].find((candidate) => !(candidate.getAttribute('href') ?? '').includes('list=') && isDisplayed(candidate));
+  await until(() => ordinaryVideoLink() !== undefined, 8000);
+  const link = ordinaryVideoLink();
   const fallbackId = run.priv.longIds[0];
   const { since, finished, action } = await inPageNavigation(run, 'inapp-long', () => {
-    if (anchor) {
-      anchor.click();
-      return 'clicked-a-recommendation';
+    if (link) {
+      link.anchor.click();
+      return link.where;
     }
     return fallbackId === undefined ? 'nothing-to-click' : rpc<Info>('navigate', { videoId: fallbackId });
   });
   step.spikes.action = action;
   step.spikes.finished = finished;
+  step.spikes.onWatchPage = watchId() !== null;
   step.spikes.playback = finished ? await waitForContent(since, 30_000) : null;
   const after = mainVideo();
   step.spikes.videoElement = {
@@ -822,6 +1027,7 @@ async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome>
   await save('inapp-long', step);
 
   const data: StepResult = { fixtures: [], spikes: {} };
+  await capturePlayer(data, 'watch-long-inapp', 'nav');
   const priv = await capturePageData(data, 'watch-long-inapp', 'nav', 0);
   await sleep(1500);
   captureWatchDom(data, 'watch-long-page', [
@@ -837,16 +1043,18 @@ async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome>
 async function inappBack(run: RunState, context: PhaseContext): Promise<Outcome> {
   const step: StepResult = { fixtures: [], spikes: {} };
   if (context.fellBack || context.fresh) {
+    // Back only makes sense in the document that the step before it navigated in.
     step.spikes.arrivedByFullLoad = true;
     await save('inapp-back', step);
     return { next: 'inapp-short' };
   }
   const { since, finished } = await inPageNavigation(run, 'inapp-back', () => history.back());
   step.spikes.finished = finished;
-  step.spikes.backOnTheShort = watchId() === run.priv.shortIds[0];
+  step.spikes.returnedTo = pageKind();
+  step.spikes.backOnTheShort = watchId() !== null && watchId() === run.priv.shortIds[0];
   step.spikes.searchHasMarker = location.search.includes('cw_src');
   step.spikes.restoredFromCache = seen.restoredFromCache;
-  step.spikes.playback = finished ? await waitForContent(since, 30_000) : null;
+  step.spikes.playback = finished && watchId() !== null ? await waitForContent(since, 30_000) : null;
   step.spikes.loopAfterReturn = mainVideo()?.loop ?? null;
   await sleep(1200);
   await captureTimeline(step, 'inapp-back', since);
@@ -857,7 +1065,7 @@ async function inappBack(run: RunState, context: PhaseContext): Promise<Outcome>
 async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome> {
   const step: StepResult = { fixtures: [], spikes: {} };
   const target = run.priv.shortIds[1];
-  if (context.fellBack || context.fresh || target === undefined) {
+  if (context.fellBack || target === undefined) {
     step.spikes.skipped = target === undefined ? 'no-second-short' : 'arrived-by-full-load';
     if (context.fellBack) {
       step.spikes.playback = await waitForContent(0, 30_000);
@@ -867,6 +1075,8 @@ async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome
     await save('inapp-short', step);
     return { next: 'inapp-home' };
   }
+  step.spikes.startedOn = pageKind();
+  step.spikes.appReady = await appReady(context);
   const { since, finished, action } = await inPageNavigation(run, 'inapp-short', () =>
     rpc<Info>('navigate', { videoId: target }),
   );
@@ -877,6 +1087,19 @@ async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome
   await sleep(1200);
   await captureTimeline(step, 'inapp-short', since);
   await save('inapp-short', step);
+
+  // The same Short page as a full load gives, reached inside the app: what the navigation carried.
+  const data: StepResult = { fixtures: [], spikes: {} };
+  await capturePlayer(data, 'watch-short-inapp', 'nav');
+  const priv = await capturePageData(data, 'watch-short-inapp', 'nav', 0);
+  await sleep(1000);
+  captureWatchDom(data, 'watch-short-inapp-page', [
+    ...run.priv.shortIds,
+    ...run.priv.longIds,
+    ...priv.shortIds,
+    ...priv.longIds,
+  ]);
+  await save('inapp-short', data);
   return { next: 'inapp-home' };
 }
 
@@ -884,12 +1107,14 @@ async function inappHome(run: RunState, context: PhaseContext): Promise<Outcome>
   const step: StepResult = { fixtures: [], spikes: {} };
   const third = run.priv.shortIds[2] ?? run.priv.shortIds[0];
   const onward: Outcome =
-    third === undefined ? { next: 'cold-long' } : { next: 'cold-short', load: `/watch?v=${third}` };
-  if (context.fellBack || context.fresh) {
+    third === undefined ? { next: 'cold-long' } : { next: 'cold-short', load: watchUrl(third) };
+  if (context.fellBack) {
     step.spikes.arrivedByFullLoad = true;
     await save('inapp-home', step);
     return onward;
   }
+  step.spikes.startedOn = pageKind();
+  step.spikes.appReady = await appReady(context);
   const logo = document.querySelector<HTMLElement>('ytd-masthead a#logo, ytd-topbar-logo-renderer a, a#logo');
   const { since, finished, action } = await inPageNavigation(run, 'inapp-home', () => {
     if (logo === null) return 'no-logo-link';
@@ -902,7 +1127,10 @@ async function inappHome(run: RunState, context: PhaseContext): Promise<Outcome>
   await sleep(1200);
   await captureTimeline(step, 'inapp-home', since);
   const priv = await capturePageData(step, 'home-inapp', 'nav', 0);
-  step.spikes.shelfAppeared = await until(() => document.querySelector(SELECTORS.homeShelf) !== null, 8000);
+  step.spikes.shelfAppeared = await until(
+    () => document.querySelector(SELECTORS.homeShelf) !== null,
+    priv.shortIds.length > 0 ? 8000 : 2000,
+  );
   await sleep(1000);
   step.spikes.probe = probe(document);
   step.spikes.shelvesDisplayed = [...document.querySelectorAll(SELECTORS.homeShelf)].filter(
@@ -916,10 +1144,9 @@ async function inappHome(run: RunState, context: PhaseContext): Promise<Outcome>
 async function coldShort(run: RunState): Promise<Outcome> {
   const id = run.priv.shortIds[2] ?? run.priv.shortIds[0];
   const long = run.priv.longIds[1] ?? run.priv.longIds[0];
-  const onward: Outcome =
-    long === undefined ? { next: 'done' } : { next: 'cold-long', load: `/watch?v=${long}` };
+  const onward: Outcome = long === undefined ? { next: 'done' } : { next: 'cold-long', load: watchUrl(long) };
   if (id === undefined) return onward;
-  if (watchId() !== id) return reload(run, 'cold-short', `/watch?v=${id}`);
+  if (watchId() !== id) return reload(run, 'cold-short', watchUrl(id));
   const step: StepResult = { fixtures: [], spikes: {} };
   await detectSession();
   step.spikes.playback = await waitForContent(0, 30_000);
@@ -938,26 +1165,50 @@ async function coldShort(run: RunState): Promise<Outcome> {
   return onward;
 }
 
+/**
+ * An ordinary video, loaded cold. A signed-out run that has seen no advertisement by then opens up
+ * to AD_HUNT_LIMIT more, because the ad signals (section 7.3) can only be read off a real ad.
+ */
 async function coldLong(run: RunState): Promise<Outcome> {
-  const id = run.priv.longIds[1] ?? run.priv.longIds[0];
+  const candidates = [run.priv.longIds[1] ?? run.priv.longIds[0], ...run.priv.longIds.slice(2)].filter(
+    (candidate): candidate is string => candidate !== undefined,
+  );
+  const id = candidates[run.adHunt];
   if (id === undefined) return { next: 'done' };
-  if (watchId() !== id) return reload(run, 'cold-long', `/watch?v=${id}`);
+  if (watchId() !== id) return reload(run, 'cold-long', watchUrl(id));
+  const first = run.adHunt === 0;
+  const key = first ? 'cold-long' : `cold-long-${run.adHunt + 1}`;
   const step: StepResult = { fixtures: [], spikes: {} };
   await detectSession();
-  step.spikes.playback = await waitForContent(0, 35_000);
+  const playback = await waitForContent(0, 35_000);
+  step.spikes.playback = playback;
   await settle(0);
-  await captureTimeline(step, 'cold-long', 0);
-  await capturePlayer(step, 'watch-long', 'page');
-  const priv = await capturePageData(step, 'watch-long', 'page', 6000);
-  await sleep(1000);
-  captureWatchDom(step, 'watch-long-cold-page', [
-    ...run.priv.shortIds,
-    ...run.priv.longIds,
-    ...priv.shortIds,
-    ...priv.longIds,
-  ]);
-  step.spikes.loopOnLongForm = mainVideo()?.loop ?? null;
-  await save('cold-long', step);
+  await captureTimeline(step, 'cold-long', 0, first);
+  await capturePlayer(step, 'watch-long', 'page', first);
+  if (first) {
+    const priv = await capturePageData(step, 'watch-long', 'page', 6000);
+    await sleep(1000);
+    captureWatchDom(step, 'watch-long-cold-page', [
+      ...run.priv.shortIds,
+      ...run.priv.longIds,
+      ...priv.shortIds,
+      ...priv.longIds,
+    ]);
+    step.spikes.loopOnLongForm = mainVideo()?.loop ?? null;
+  }
+  await save(key, step);
+
+  const adSeen = playback.adSeen || (step.spikes.timeline as Info | undefined)?.adSeen === true;
+  const another = candidates[run.adHunt + 1];
+  if (session === 'logged-out' && !adSeen && run.adHunt < AD_HUNT_LIMIT && another !== undefined) {
+    return {
+      next: 'cold-long',
+      load: watchUrl(another),
+      adHunt: run.adHunt + 1,
+      attempts: { ...run.attempts, 'cold-long': 0 },
+      restartClock: true,
+    };
+  }
   return { next: 'done' };
 }
 
@@ -967,6 +1218,7 @@ const PHASE_FUNCTIONS: Record<
 > = {
   home,
   subscriptions,
+  search,
   'watch-short': watchShort,
   'inapp-long': inappLong,
   'inapp-back': inappBack,
@@ -996,7 +1248,7 @@ export async function drive(initial: RunState): Promise<void> {
     await saveRun(run);
   }
   for (;;) {
-    if ((await loadRun())?.id !== run.id) throw new RunStopped();
+    await assertCurrent(run);
     const phase = run.phase;
     if (phase === 'done') {
       await finish();
@@ -1004,20 +1256,27 @@ export async function drive(initial: RunState): Promise<void> {
     }
     let outcome: Outcome;
     try {
+      // Every document has to learn the session for itself: without it no sample can be labelled.
+      if (session === null && !run.skip.includes(phase)) await detectSession();
       outcome = run.skip.includes(phase)
-        ? { next: nextOf(phase) }
+        ? { next: nextPhase(phase) }
         : await PHASE_FUNCTIONS[phase](run, { fresh, fellBack: fresh && fellBack });
     } catch (error) {
+      // A document that was overtaken or restored has nothing more to say.
+      if (error instanceof RunStopped || error instanceof StaleDocument) throw error;
       await note(`${phase}: ${describeError(error)}`);
-      outcome = { next: nextOf(phase) };
+      outcome = { next: nextPhase(phase) };
     }
     const repeated = outcome.next === phase;
     run = {
       ...run,
       phase: outcome.next,
+      phaseStartedAt: repeated && outcome.restartClock !== true ? run.phaseStartedAt : Date.now(),
       expectInApp: false,
       priv: outcome.priv ?? run.priv,
       attempts: outcome.attempts ?? run.attempts,
+      idsFrom: outcome.idsFrom === undefined ? run.idsFrom : outcome.idsFrom,
+      adHunt: outcome.adHunt ?? run.adHunt,
     };
     await saveRun(run);
     if (!repeated) await updateReport((report) => void report.run.phases.push(phase));

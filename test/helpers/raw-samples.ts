@@ -97,41 +97,55 @@ export function rawLockup(n: number, options: LockupOptions = {}): Record<string
   };
 }
 
-function rawVideoItem(n: number): Record<string, unknown> {
+/** A row for a video. With `opens: 'reel'` it is a Short listed as a video: its link opens the Shorts player. */
+export function rawVideoRenderer(n: number, opens: 'watch' | 'reel' = 'watch'): Record<string, unknown> {
   const id = rawId(n);
   return {
-    richItemRenderer: {
-      content: {
-        videoRenderer: {
-          videoId: id,
-          thumbnail: {
-            thumbnails: [
-              { url: `https://i.ytimg.com/vi/${id}/hq720.jpg?sqp=${CANARY}`, width: 720, height: 404 },
-            ],
+    videoId: id,
+    thumbnail: {
+      thumbnails: [{ url: `https://i.ytimg.com/vi/${id}/hq720.jpg?sqp=${CANARY}`, width: 720, height: 404 }],
+    },
+    title: {
+      runs: [{ text: `${CANARY} long video ${n}` }],
+      accessibility: { accessibilityData: { label: `${CANARY} label` } },
+    },
+    ownerText: {
+      runs: [
+        {
+          text: `${CANARY} Channel`,
+          navigationEndpoint: {
+            browseEndpoint: { browseId: PLANTED.channelId, canonicalBaseUrl: `/${PLANTED.handle}` },
           },
-          title: {
-            runs: [{ text: `${CANARY} long video ${n}` }],
-            accessibility: { accessibilityData: { label: `${CANARY} label` } },
-          },
-          ownerText: {
-            runs: [
-              {
-                text: `${CANARY} Channel`,
-                navigationEndpoint: {
-                  browseEndpoint: { browseId: PLANTED.channelId, canonicalBaseUrl: `/${PLANTED.handle}` },
-                },
-              },
-            ],
-          },
-          lengthText: { simpleText: '12:34' },
-          viewCountText: { simpleText: `1,234,567 ${CANARY} views` },
-          channelThumbnailSupportedRenderers: {
-            channelThumbnailWithLinkRenderer: { thumbnail: { thumbnails: [{ url: PLANTED.avatarUrl }] } },
-          },
-          navigationEndpoint: { watchEndpoint: { videoId: id }, clickTrackingParams: PLANTED.trackingParams },
-          trackingParams: PLANTED.trackingParams,
         },
-      },
+      ],
+    },
+    lengthText: { simpleText: '12:34' },
+    viewCountText: { simpleText: `1,234,567 ${CANARY} views` },
+    channelThumbnailSupportedRenderers: {
+      channelThumbnailWithLinkRenderer: { thumbnail: { thumbnails: [{ url: PLANTED.avatarUrl }] } },
+    },
+    navigationEndpoint:
+      opens === 'reel'
+        ? {
+            clickTrackingParams: PLANTED.trackingParams,
+            commandMetadata: {
+              webCommandMetadata: {
+                url: `/shorts/${id}`,
+                webPageType: 'WEB_PAGE_TYPE_SHORTS',
+                rootVe: 37414,
+              },
+            },
+            reelWatchEndpoint: { videoId: id, playerParams: `${CANARY}playerParams` },
+          }
+        : { watchEndpoint: { videoId: id }, clickTrackingParams: PLANTED.trackingParams },
+    trackingParams: PLANTED.trackingParams,
+  };
+}
+
+function rawVideoItem(n: number): Record<string, unknown> {
+  return {
+    richItemRenderer: {
+      content: { videoRenderer: rawVideoRenderer(n) },
       trackingParams: PLANTED.trackingParams,
     },
   };
@@ -272,6 +286,119 @@ export function rawHomeInitialData(options: HomeOptions = {}): Record<string, un
         ],
       },
     },
+  };
+}
+
+/** The home page of a browser without watch history: a prompt where the feed would be, and no video. */
+export function rawEmptyHomeData(): Record<string, unknown> {
+  return {
+    responseContext: rawResponseContext(),
+    contents: {
+      twoColumnBrowseResultsRenderer: {
+        tabs: [
+          {
+            tabRenderer: {
+              selected: true,
+              content: {
+                richGridRenderer: {
+                  contents: [
+                    {
+                      richSectionRenderer: {
+                        content: {
+                          feedNudgeRenderer: {
+                            title: { runs: [{ text: `${CANARY} try searching to get started` }] },
+                            subtitle: { runs: [{ text: `${CANARY} start watching videos` }] },
+                            trackingParams: PLANTED.trackingParams,
+                          },
+                        },
+                      },
+                    },
+                  ],
+                  trackingParams: PLANTED.trackingParams,
+                },
+              },
+              tabIdentifier: 'FEwhat_to_watch',
+            },
+          },
+        ],
+      },
+    },
+    trackingParams: PLANTED.trackingParams,
+  };
+}
+
+export interface SearchOptions {
+  /** Item counts of the Shorts shelves, in page order. */
+  shelves?: number[];
+  /** Numbers of the ordinary videos listed, in page order. */
+  videos?: number[];
+  /** Numbers of the Shorts that are listed as video rows. */
+  shortRows?: number[];
+}
+
+/**
+ * `ytInitialData` of a search page: video rows, Shorts shelves (`gridShelfViewModel`) between them,
+ * and Shorts listed as if they were videos.
+ */
+export function rawSearchData(options: SearchOptions = {}): Record<string, unknown> {
+  const shelves = options.shelves ?? [5, 5, 5];
+  const videos = [...(options.videos ?? [60, 62, 63, 64, 65, 66])];
+  const shortRows = [...(options.shortRows ?? [55, 56, 57])];
+  const contents: unknown[] = [];
+  let short = 1;
+  for (const count of shelves) {
+    for (const n of videos.splice(0, 2)) contents.push({ videoRenderer: rawVideoRenderer(n) });
+    contents.push({
+      gridShelfViewModel: {
+        contents: Array.from({ length: count }, (_, i) => ({
+          shortsLockupViewModel: {
+            ...rawLockup(short + i),
+            badge: { badgeViewModel: { badgeText: `${CANARY} badge` } },
+            stackedFrameData: { frameUrl: `https://i.ytimg.com/vi/${rawId(short + i)}/frame.jpg` },
+            titleTruncationStyle: 'SHORTS_LOCKUP_TITLE_TRUNCATION_STYLE_TWO_LINE',
+          },
+        })),
+        header: { gridShelfHeaderViewModel: { title: { content: `${CANARY} Shorts` } } },
+        contentAspectRatio: 'GRID_SHELF_CONTENT_ASPECT_RATIO_TWO_BY_THREE',
+        enableVerticalExpansion: true,
+        minCollapsedItemCount: 5,
+        showMoreButton: {
+          buttonViewModel: { title: `${CANARY} More`, trackingParams: PLANTED.trackingParams },
+        },
+        showLessButton: {
+          buttonViewModel: { title: `${CANARY} Less`, trackingParams: PLANTED.trackingParams },
+        },
+        loggingDirectives: { trackingParams: PLANTED.trackingParams },
+      },
+    });
+    short += count;
+    const row = shortRows.shift();
+    if (row !== undefined) contents.push({ videoRenderer: rawVideoRenderer(row, 'reel') });
+  }
+  for (const n of videos) contents.push({ videoRenderer: rawVideoRenderer(n) });
+  return {
+    responseContext: rawResponseContext(),
+    estimatedResults: '1234567',
+    contents: {
+      twoColumnSearchResultsRenderer: {
+        primaryContents: {
+          sectionListRenderer: {
+            contents: [
+              { itemSectionRenderer: { contents, trackingParams: PLANTED.trackingParams } },
+              {
+                continuationItemRenderer: {
+                  continuationEndpoint: { continuationCommand: { token: `${CANARY}continuationToken` } },
+                },
+              },
+            ],
+            trackingParams: PLANTED.trackingParams,
+          },
+        },
+      },
+    },
+    header: { searchHeaderRenderer: { chipBar: { chipCloudRenderer: { chips: [] } } } },
+    refinements: [`${CANARY} refinement one`, `${CANARY} refinement two`],
+    trackingParams: PLANTED.trackingParams,
   };
 }
 

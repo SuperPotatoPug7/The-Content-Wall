@@ -38,25 +38,37 @@ when it is stopped, and when its tab is closed. They are never written to the re
 
 ## What a run does
 
-One run takes two to four minutes in a tab that stays in front.
+One run takes two to five minutes in a tab that stays in front.
 
-1. Opens the YouTube home page. Reads its page data. Opens and closes the guide once. Presses
-   "show more" on one Shorts shelf and undoes it. Asks YouTube for the length of up to eight Shorts
-   shown on the page, the way the page itself does when a video is opened. These lookups play
-   nothing.
+1. Opens the YouTube home page. Reads its page data. Presses the guide button once to see the other
+   form of the guide (wide or narrow), and presses it again to put the guide back. Presses "show
+   more" on one Shorts shelf and undoes it. Asks YouTube for the length of up to eight Shorts shown
+   on the page, the way the page itself does when a video is opened. These lookups play nothing.
 2. Opens the Subscriptions page and reads its shelves.
-3. Opens one Short from the home page as an ordinary watch page. Checks that the `cw_src` marker
-   can be removed from the address without upsetting YouTube. Switches looping on and jumps to the
-   last seconds once, to see whether the page moves on to another video.
-4. Clicks one recommended video, goes back, opens a second Short and returns to the home page, all
+3. Only if the home page showed no Shorts: makes one search, for the word "cooking", and takes the
+   Shorts and videos for the rest of the run from the results. A browser that has never watched
+   anything gets a home page without a feed, so a fresh signed-out profile always takes this step.
+   The search is kept in the search history like any other. (The lab build always makes it.)
+4. Opens one Short as an ordinary watch page. Checks that the `cw_src` marker can be removed from
+   the address without upsetting YouTube. Switches looping on and jumps to the last seconds once,
+   to see whether the page moves on to another video.
+5. Clicks one recommended video, goes back, opens a second Short and returns to the home page, all
    without leaving the page, to see what YouTube announces during such navigations and when.
-5. Opens a third Short and one ordinary video as full page loads, to time when the page says what
+6. Opens a third Short and one ordinary video as full page loads, to time when the page says what
    a video is against when it starts playing. If an ad plays, the kit watches what the player
    reports and waits. It never skips or clicks an ad.
+7. Signed out only: if no ad has played by then, opens up to three more ordinary videos, one after
+   the other, and stops at the first ad. The ad signals can only be read off a real ad.
 
-Up to three Shorts and two ordinary videos play for a few seconds each. They appear in the watch
-history of the profile like anything else opened in it. The kit never signs in or out, never
-changes a YouTube setting, and never likes, subscribes, comments or shares.
+Up to three Shorts and two ordinary videos (five in a signed-out run that sees no ad) play for a
+few seconds each. They appear in the watch history of the profile like anything else opened in it.
+The kit never signs in or out, never changes a YouTube setting, and never likes, subscribes,
+comments or shares.
+
+If a page of the run leads away from YouTube, to a sign-in, consent or "unusual traffic" page of
+another site, the kit does not touch that page. It gives that step up, says so in the report, and
+goes on with the next one. A step that does not finish within three minutes is given up the same
+way.
 
 ## Running it
 
@@ -72,9 +84,14 @@ npm run kit:build          # writes dist/capture-kit (owner build) and dist/capt
 3. Read the report on that page. Press "Download report".
 4. Remove the kit on `chrome://extensions`.
 
-The owner build asks for two things: storage, and access to `www.youtube.com`. The lab build also
-carries the redirect rules from `rules/shorts-redirect.json` and a log of which rule matched, for
-the routing checks. It is meant for a throwaway browser profile.
+The owner build asks for three things: storage, alarms (a timer that notices a step that got
+stuck), and access to `www.youtube.com`. The lab build also carries the redirect rules from
+`rules/shorts-redirect.json` and a log of which rule matched, for the routing checks. It is meant
+for a throwaway browser profile.
+
+For a signed-out run, use a browser profile that is not signed in to Google: a new Chrome profile
+("Add" in the profile menu, then continue without an account) is the simplest. The kit has to be
+loaded into that profile too.
 
 A signed-in run needs the owner's agreement first (`CLAUDE.md` section 4). Signed-out runs come
 first, because most of what the plan needs exists signed out.
@@ -98,8 +115,10 @@ npm run kit:selftest
 runs the whole kit in headless Chromium against a local stand-in for YouTube
 (`selftest/mock-youtube.ts`). The stand-in's pages are filled with planted "private" values. The
 test passes only if the run completes, finds what the stand-in holds, and the report contains none
-of the planted values. It runs the lab build signed out, with the redirect-rule probe, and the
-owner build signed in.
+of the planted values. It makes three runs: the lab build signed out in a browser without history
+(an empty home page, so the run searches), followed by the redirect-rule probe; the owner build
+signed in, with Shorts on the home page; and the owner build on a network whose watch pages are
+redirected to another site, where the run has to give steps up and carry on.
 
 ## Files
 
@@ -110,6 +129,6 @@ owner build signed in.
 | `src/bench.ts`                                   | The duration lookups, timed (decision D5)                                                                                          |
 | `src/guard.ts`                                   | The export guard                                                                                                                   |
 | `src/shape.ts`, `src/domtools.ts`                | Shape reports: names and counts, never values                                                                                      |
-| `src/background.ts`, `src/panel.ts`, `static/`   | Starting a run, the kit's own page, the manifest                                                                                   |
+| `src/background.ts`, `src/panel.ts`, `static/`   | Starting a run and watching over it, the kit's own page, the manifest                                                              |
 | `lab/`                                           | Playwright runners for the lab: the live signed-out run and the routing probe                                                      |
 | `selftest/`                                      | The stand-in for YouTube and the self-test                                                                                         |

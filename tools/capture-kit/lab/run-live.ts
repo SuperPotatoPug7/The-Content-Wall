@@ -9,7 +9,7 @@
  * Output goes to .captures/live/ (ignored by git): `report.json` is the kit's sanitised report,
  * `lab.json` holds the probe results and a tally of failed requests by kind of host. Nothing else
  * is written: no page, no response body, no id. The one real id this script handles, the Short it
- * probes the rules with, is read from the signed-out home page and kept in memory.
+ * probes the rules with, is read from the signed-out home or search page and kept in memory.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,7 +19,7 @@ import { buildCaptureKit } from '../../../scripts/build-capture-kit.ts';
 import { checkFixtureText } from '../../sanitizer/check.ts';
 import { serializeFixture } from '../../sanitizer/fixture.ts';
 import { guardExport } from '../src/guard.ts';
-import { PHASES, type Phase } from '../src/protocol.ts';
+import { PHASES, SEARCH_PATH, type Phase } from '../src/protocol.ts';
 import { urlShape } from '../src/urlshape.ts';
 import { launchKit, probeUrl, runKit, setRules, type KitSession, type ProbeResult } from './session.ts';
 
@@ -37,7 +37,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const outDir = values.out ?? join(root, '.captures/live');
 mkdirSync(outDir, { recursive: true });
 
-/** A host reduced to its kind, so that the tally names no particular server. */
+/** A host reduced to its kind, such as `[googlevideo]`, so that the tally names no particular server. */
 function hostKind(raw: string): string {
   try {
     const host = new URL(raw).hostname;
@@ -54,7 +54,7 @@ function hostKind(raw: string): string {
       'googlesyndication.com',
       'youtube-nocookie.com',
     ])
-      if (host === suffix || host.endsWith(`.${suffix}`)) return `*.${suffix}`;
+      if (host === suffix || host.endsWith(`.${suffix}`)) return `[${suffix.split('.')[0] ?? 'other'}]`;
     return 'other';
   } catch {
     return 'unparseable';
@@ -81,34 +81,53 @@ function watchNetwork(session: KitSession): {
   return { failed, status };
 }
 
-/** One Short from the signed-out home page, for the routing probe. Kept in memory. */
-async function findShortId(
-  session: KitSession,
-): Promise<{ id: string | null; landed: string; shortsLinks: number; signedIn: boolean | null }> {
+interface FoundShort {
+  id: string | null;
+  /** The page the Short was found on. */
+  source: 'home' | 'search' | null;
+  landed: string;
+  shortsLinks: number;
+  signedIn: boolean | null;
+}
+
+/**
+ * One Short for the routing probe, from the home page or, when that shows none (a profile without
+ * history), from the same search the kit makes. Kept in memory.
+ */
+async function findShortId(session: KitSession): Promise<FoundShort> {
   const page = await session.context.newPage();
+  const found: FoundShort = { id: null, source: null, landed: '', shortsLinks: 0, signedIn: null };
   try {
-    await page.goto('https://www.youtube.com/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
-    await page
-      .waitForSelector('a[href^="/shorts/"]', { timeout: 20_000, state: 'attached' })
-      .catch(() => undefined);
-    return await page.evaluate(() => {
-      const hrefs = [...document.querySelectorAll('ytd-rich-shelf-renderer a[href^="/shorts/"]')].map(
-        (anchor) => anchor.getAttribute('href') ?? '',
-      );
-      const id =
-        hrefs
-          .map((href) => /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(href)?.[1])
-          .find((found) => found !== undefined) ?? null;
-      const signedIn = (window as unknown as { ytcfg?: { get?: (key: string) => unknown } }).ytcfg?.get?.(
-        'LOGGED_IN',
-      );
-      return {
-        id,
-        landed: location.href,
-        shortsLinks: hrefs.length,
-        signedIn: typeof signedIn === 'boolean' ? signedIn : null,
-      };
-    });
+    for (const [source, url] of [
+      ['home', 'https://www.youtube.com/'],
+      ['search', `https://www.youtube.com${SEARCH_PATH}`],
+    ] as const) {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await page
+        .waitForSelector('a[href^="/shorts/"]', { timeout: 15_000, state: 'attached' })
+        .catch(() => undefined);
+      const seen = await page.evaluate(() => {
+        const hrefs = [...document.querySelectorAll('a[href^="/shorts/"]')].map(
+          (anchor) => anchor.getAttribute('href') ?? '',
+        );
+        const id =
+          hrefs
+            .map((href) => /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(href)?.[1])
+            .find((match) => match !== undefined) ?? null;
+        const signedIn = (window as unknown as { ytcfg?: { get?: (key: string) => unknown } }).ytcfg?.get?.(
+          'LOGGED_IN',
+        );
+        return {
+          id,
+          landed: location.href,
+          shortsLinks: hrefs.length,
+          signedIn: typeof signedIn === 'boolean' ? signedIn : null,
+        };
+      });
+      Object.assign(found, seen, { source: seen.id === null ? null : source });
+      if (found.id !== null || found.signedIn === true) break;
+    }
+    return found;
   } finally {
     await page.close();
   }
@@ -158,17 +177,20 @@ try {
   if (!values['no-routing']) {
     console.log('Probing the redirect rules');
     const found = await findShortId(session);
-    lab.home = {
+    lab.shortForProbe = {
+      source: found.source,
       landed: urlShape(found.landed),
       shortsLinks: found.shortsLinks,
       signedIn: found.signedIn,
-      shortFound: found.id !== null,
+      found: found.id !== null,
     };
     const id = found.id;
     if (found.signedIn === true) {
       console.error('The lab profile is signed in. Stopping: the lab run is a signed-out run.');
     } else if (id === null) {
-      console.error('No Short was found on the home page, so the routing probe was skipped.');
+      console.error(
+        'No Short was found on the home page or by the search, so the routing probe was skipped.',
+      );
     } else {
       // What YouTube answers by itself, before any rule: no browser, redirects not followed.
       const direct: Record<string, unknown> = {};

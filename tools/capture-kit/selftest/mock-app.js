@@ -19,7 +19,19 @@
   const fire = (type, detail) =>
     app.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail }));
 
+  const kindOf = (path) =>
+    path.startsWith('/watch') ? 'watch' : path.startsWith('/results') ? 'search' : 'browse';
+
   function endpointFor(path, videoId) {
+    if (kindOf(path) === 'search') {
+      return {
+        clickTrackingParams: 'CANARYclick',
+        commandMetadata: {
+          webCommandMetadata: { url: path, webPageType: 'WEB_PAGE_TYPE_SEARCH', rootVe: 4724 },
+        },
+        searchEndpoint: { query: 'CANARY query' },
+      };
+    }
     if (videoId) {
       return {
         clickTrackingParams: 'CANARYclick',
@@ -45,7 +57,7 @@
 
   function responseFor(current, path, endpoint) {
     return {
-      page: current.kind === 'watch' ? 'watch' : 'browse',
+      page: current.kind === 'watch' ? 'watch' : current.kind === 'search' ? 'search' : 'browse',
       url: path,
       endpoint,
       response: current.data,
@@ -95,7 +107,8 @@
   // --- In-page navigation ---------------------------------------------------------------------
 
   function render(next) {
-    const browse = manager.querySelector('ytd-browse');
+    // A list page: home, subscriptions or search results.
+    const browse = manager.querySelector('ytd-browse, ytd-search');
     const watch = manager.querySelector('ytd-watch-flexy');
     if (next.kind === 'watch') {
       if (browse) browse.hidden = true;
@@ -129,7 +142,7 @@
     const path = `${target.pathname}${target.search}`;
     const videoId = target.pathname === '/watch' ? target.searchParams.get('v') : null;
     const endpoint = endpointFor(path, videoId);
-    const pageType = videoId ? 'watch' : 'browse';
+    const pageType = kindOf(path);
     fire('yt-navigate-start', { endpoint, pageType, url: path, reload: false, noProgressBar: false });
     if (push) history.pushState({ mock: serial }, '', path);
     const answer = await fetch(`/mock/page?url=${encodeURIComponent(path)}`);
@@ -188,33 +201,58 @@
 
   // --- Guide ----------------------------------------------------------------------------------
 
+  const wideLayout = document.documentElement.dataset.mockGuide === 'wide';
+
+  // YouTube's elements carry their data as a property; the kit reads the Shorts entry from it.
+  function giveData(scope) {
+    for (const entry of scope.querySelectorAll('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')) {
+      const anchor = entry.querySelector('a');
+      const href = anchor.getAttribute('href');
+      const shorts = entry.hasAttribute('data-mock-shorts');
+      const common = {
+        formattedTitle: { simpleText: anchor.textContent },
+        trackingParams: 'CANARYtracking',
+        accessibility: { accessibilityData: { label: anchor.textContent } },
+      };
+      if (shorts && href === null) {
+        // The wide layout's Shorts entry: no link target and no navigation endpoint, only its icon.
+        entry.data = { ...common, icon: { iconType: 'TAB_SHORTS_CAIRO' }, isPrimary: true };
+        continue;
+      }
+      entry.data = {
+        ...common,
+        icon: { iconType: shorts ? 'TAB_SHORTS' : href === '/' ? 'WHAT_TO_WATCH' : 'SUBSCRIPTIONS' },
+        navigationEndpoint: shorts
+          ? {
+              commandMetadata: {
+                webCommandMetadata: { url: '/shorts/', webPageType: 'WEB_PAGE_TYPE_SHORTS', rootVe: 37414 },
+              },
+              reelWatchEndpoint: { sequenceProvider: 'REEL_WATCH_SEQUENCE_PROVIDER_RPC' },
+            }
+          : {
+              commandMetadata: { webCommandMetadata: { url: href, webPageType: 'WEB_PAGE_TYPE_BROWSE' } },
+              browseEndpoint: { browseId: href === '/' ? 'FEwhat_to_watch' : 'FEsubscriptions' },
+            },
+      };
+    }
+  }
+
   document.querySelector('#guide-button').addEventListener('click', () => {
     const drawer = document.querySelector('#guide');
     drawer.hidden = !drawer.hidden;
+    if (!wideLayout) return;
+    // The narrow guide is built the first time it is needed, and shown while the wide one is closed.
+    const narrow = document.querySelector('ytd-mini-guide-renderer');
+    const template = document.querySelector('#mock-mini-guide');
+    if (template) {
+      narrow.querySelector('#items').append(template.content.cloneNode(true));
+      template.remove();
+      giveData(narrow);
+    }
+    narrow.hidden = !drawer.hidden;
   });
 
-  for (const entry of document.querySelectorAll('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')) {
-    const anchor = entry.querySelector('a');
-    const href = anchor.getAttribute('href');
-    const shorts = entry.hasAttribute('data-mock-shorts');
-    // YouTube's elements carry their data as a property; the kit reads the Shorts entry from it.
-    entry.data = {
-      icon: { iconType: shorts ? 'TAB_SHORTS' : href === '/' ? 'WHAT_TO_WATCH' : 'SUBSCRIPTIONS' },
-      formattedTitle: { simpleText: anchor.textContent },
-      trackingParams: 'CANARYtracking',
-      navigationEndpoint: shorts
-        ? {
-            commandMetadata: {
-              webCommandMetadata: { url: '/shorts/', webPageType: 'WEB_PAGE_TYPE_SHORTS', rootVe: 37414 },
-            },
-            reelWatchEndpoint: { sequenceProvider: 'REEL_WATCH_SEQUENCE_PROVIDER_RPC' },
-          }
-        : {
-            commandMetadata: { webCommandMetadata: { url: href, webPageType: 'WEB_PAGE_TYPE_BROWSE' } },
-            browseEndpoint: { browseId: href === '/' ? 'FEwhat_to_watch' : 'FEsubscriptions' },
-          },
-    };
-  }
+  giveData(document);
 
   // --- First load -----------------------------------------------------------------------------
 
@@ -226,10 +264,10 @@
     const current = { kind: page.kind, data: window.ytInitialData, player: window.ytInitialPlayerResponse };
     fire('yt-navigate-finish', {
       endpoint,
-      pageType: page.videoId ? 'watch' : 'browse',
+      pageType: kindOf(path),
       fromHistory: false,
       response: responseFor(current, path, endpoint),
     });
-    fire('yt-page-data-updated', { pageType: page.videoId ? 'watch' : 'browse' });
+    fire('yt-page-data-updated', { pageType: kindOf(path) });
   }, 60);
 })();

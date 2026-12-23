@@ -4,8 +4,11 @@
  *   npm run kit:selftest
  *
  * The mock's pages are full of planted "private" values. The test passes only if the kit's run
- * completes, finds what the mock holds, and the report contains none of the planted values. It
- * runs the lab build signed out (with the redirect-rule probe) and the owner build signed in.
+ * completes, finds what the mock holds, and the report contains none of the planted values.
+ *
+ * Three runs: the lab build signed out in a browser without history (empty home page, so the run
+ * searches; then the redirect-rule probe), the owner build signed in (a home page with Shorts), and
+ * the owner build on a network whose watch pages are redirected to another site.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +19,7 @@ import { serializeFixture } from '../../sanitizer/fixture.ts';
 import { launchKit, probeUrl, runKit, setRules, type ProbeResult } from '../lab/session.ts';
 import { guardExport } from '../src/guard.ts';
 import { PHASES, type KitReport, type RunMode } from '../src/protocol.ts';
-import { startMock } from './mock-youtube.ts';
+import { OFFSITE_HOST, startMock } from './mock-youtube.ts';
 
 const failures: string[] = [];
 const check = (scenario: string, name: string, ok: boolean, detail = ''): void => {
@@ -44,44 +47,107 @@ function leaksIn(text: string): string[] {
   return found;
 }
 
-function checkReport(
-  scenario: string,
-  mode: RunMode,
-  session: 'logged-in' | 'logged-out',
-  report: KitReport | undefined,
-): void {
+interface Scenario {
+  name: string;
+  mode: RunMode;
+  session: 'logged-in' | 'logged-out';
+  /** The home page has a feed with Shorts shelves; otherwise it is empty and the run searches. */
+  feed: boolean;
+  guide: 'classic' | 'wide';
+  /** Full loads of watch pages lead to another site, so the steps that need one are given up. */
+  watchRedirect: boolean;
+  /** Probe the redirect rules afterwards (lab build). */
+  routing: boolean;
+}
+
+const GIVEN_UP: readonly string[] = ['watch-short', 'cold-short', 'cold-long'];
+
+function expectedPhases(scenario: Scenario): string[] {
+  return PHASES.filter((phase) => {
+    if (phase === 'done') return false;
+    if (phase === 'search') return !scenario.feed || scenario.mode === 'lab';
+    return !(scenario.watchRedirect && GIVEN_UP.includes(phase));
+  });
+}
+
+function expectedFixtures(scenario: Scenario): string[] {
+  const names = ['home-grid.S.dom', 'guide-expanded.S.dom', 'guide-mini.S.dom'];
+  if (scenario.feed) names.push('home.S.initial-data', 'home-inapp.S.initial-data');
+  if (!scenario.feed || scenario.mode === 'lab') names.push('search.S.initial-data', 'search-results.S.dom');
+  if (scenario.session === 'logged-in')
+    names.push('subscriptions.S.initial-data', 'subscriptions-grid.S.dom');
+  names.push(
+    'inapp-long-nav-start.S.nav-detail',
+    'inapp-long-nav-finish.S.nav-detail',
+    'watch-long-inapp.S.player-response',
+    'watch-long-inapp.S.initial-data',
+    'watch-long-page.S.dom',
+    'inapp-back-nav-finish.S.nav-detail',
+    'inapp-short-nav-finish.S.nav-detail',
+    'watch-short-inapp.S.player-response',
+    'watch-short-inapp.S.initial-data',
+    'watch-short-inapp-page.S.dom',
+    'inapp-home-nav-finish.S.nav-detail',
+  );
+  if (!scenario.watchRedirect)
+    names.push(
+      'watch-short.S.player-response',
+      'watch-short.S.initial-data',
+      'watch-short-page.S.dom',
+      'watch-short-nav-finish.S.nav-detail',
+      'cold-short-nav-finish.S.nav-detail',
+      'watch-short-unmarked.S.player-response',
+      'watch-long.S.player-response',
+      'watch-long.S.initial-data',
+      'watch-long-cold-page.S.dom',
+    );
+  return names.map((name) => name.replace('.S.', `.${scenario.session}.`));
+}
+
+function checkReport(scenario: Scenario, report: KitReport | undefined): void {
+  const name = scenario.name;
   if (report === undefined) {
-    check(scenario, 'the run produced a report', false);
+    check(name, 'the run produced a report', false);
     return;
   }
   const text = JSON.stringify(report);
-  check(scenario, 'the run completed', report.run.completed);
+  check(name, 'the run completed', report.run.completed);
   check(
-    scenario,
-    'every step ran',
-    report.run.phases.join(',') === PHASES.filter((phase) => phase !== 'done').join(','),
+    name,
+    'the expected steps ran',
+    report.run.phases.join(',') === expectedPhases(scenario).join(','),
     report.run.phases.join(','),
   );
-  check(scenario, 'the session was recognised', report.run.session === session, report.run.session);
-  check(scenario, 'no planted value in the report', leaksIn(text).length === 0, leaksIn(text).join(', '));
+  check(name, 'the session was recognised', report.run.session === scenario.session, report.run.session);
+  check(name, 'no planted value in the report', leaksIn(text).length === 0, leaksIn(text).join(', '));
   check(
-    scenario,
+    name,
     'the report matches no forbidden pattern',
     guardExport(report, null).ok,
     guardExport(report, null).reasons.join(', '),
   );
   check(
-    scenario,
+    name,
     'the guard refused nothing',
     countRefusals(report.spikes) === 0,
     `${countRefusals(report.spikes)} refusals`,
   );
-  check(scenario, 'no notes', report.errors.length === 0, report.errors.join(' | '));
+  if (scenario.watchRedirect) {
+    const wanted = GIVEN_UP.map((phase) => `${phase}: given up, its page left www.youtube.com`);
+    check(
+      name,
+      'the notes say which steps were given up, and nothing else',
+      report.errors.join(' | ') === wanted.join(' | '),
+      report.errors.join(' | '),
+    );
+  } else {
+    check(name, 'no notes', report.errors.length === 0, report.errors.join(' | '));
+  }
 
   for (const fixture of report.fixtures) {
     const problems = checkFixtureText(serializeFixture({ _fixture: fixture.header, data: fixture.data }));
     check(
-      scenario,
+      name,
       `fixture ${fixture.name} passes the fixture check`,
       problems.length === 0,
       problems
@@ -91,134 +157,192 @@ function checkReport(
     );
   }
   const names = new Set(report.fixtures.map((fixture) => fixture.name));
-  const expected = [
-    'home.S.initial-data',
-    'home-grid.S.dom',
-    'guide-expanded.S.dom',
-    'guide-mini.S.dom',
-    'watch-short.S.player-response',
-    'watch-short.S.initial-data',
-    'watch-short-page.S.dom',
-    'watch-short-nav-finish.S.nav-detail',
-    'inapp-long-nav-start.S.nav-detail',
-    'inapp-long-nav-finish.S.nav-detail',
-    'watch-long-inapp.S.initial-data',
-    'inapp-back-nav-finish.S.nav-detail',
-    'cold-short-nav-finish.S.nav-detail',
-    'inapp-home-nav-finish.S.nav-detail',
-    'home-inapp.S.initial-data',
-    'watch-long.S.player-response',
-    'watch-long-cold-page.S.dom',
-    ...(session === 'logged-in' ? ['subscriptions.S.initial-data', 'subscriptions-grid.S.dom'] : []),
-  ].map((name) => name.replace('.S.', `.${session}.`));
-  for (const name of expected) check(scenario, `fixture ${name} exists`, names.has(name));
+  for (const wanted of expectedFixtures(scenario)) check(name, `fixture ${wanted} exists`, names.has(wanted));
 
   const s = report.spikes as Loose;
-  const is = (name: string, actual: unknown, wanted: unknown): void =>
-    check(scenario, name, actual === wanted, `got ${JSON.stringify(actual)}`);
-  is('home: 18 Shorts in the page data', s.home?.pageData?.lockups, 18);
-  is(
-    'home: two Shorts shelves in the page data',
-    s.home?.pageData?.shelves?.filter((shelf: Loose) => shelf.iconType === 'YOUTUBE_SHORTS_BRAND_24').length,
-    2,
-  );
-  is('home: shelf selector matches both shelves', s.home?.dom?.probe?.homeShelf, 2);
-  is('home: tile link selector matches every tile', s.home?.dom?.probe?.shortsTileLink, 18);
-  is('home: show more found', s.home?.showMore?.button, true);
-  is('home: 5 tiles shown before show more', s.home?.showMore?.before?.displayed, 5);
-  is('home: 9 tiles shown after show more', s.home?.showMore?.after?.displayed, 9);
-  is(
-    'home: show more made no request',
-    s.home?.showMore?.after?.browseRequests,
-    s.home?.showMore?.before?.browseRequests,
-  );
-  is('home: shelf put back', s.home?.showMore?.restoredTo, 5);
-  is('home: guide opened by the kit', s.home?.guide?.openedByKit, true);
-  is(
-    'home: expanded guide Shorts entry matches the selector',
-    s.home?.guide?.selectorMatches?.guideShortsEntry,
-    1,
-  );
-  is(
-    'home: mini guide Shorts entry matches the selector',
-    s.home?.guide?.selectorMatches?.miniGuideShortsEntry,
-    1,
-  );
-  is('home: both Shorts entries found through their data', s.home?.guide?.data?.shorts?.length, 2);
-  const firstRound = s.home?.benchmark?.endpoint?.[0];
-  check(
-    scenario,
-    'home: endpoint benchmark answered',
-    firstRound !== undefined && firstRound.ok === firstRound.requests && firstRound.requests > 0,
-    JSON.stringify(firstRound),
-  );
-  const htmlRound = s.home?.benchmark?.html?.[0];
-  check(
-    scenario,
-    'home: HTML benchmark answered',
-    htmlRound !== undefined && htmlRound.ok === htmlRound.requests && htmlRound.requests > 0,
-    JSON.stringify(htmlRound),
-  );
+  const is = (what: string, actual: unknown, wanted: unknown): void =>
+    check(name, what, actual === wanted, `got ${JSON.stringify(actual)}`);
+  const answered = (what: string, round: Loose): void =>
+    check(
+      name,
+      what,
+      round !== undefined && round.ok === round.requests && round.requests > 0,
+      JSON.stringify(round),
+    );
 
-  const short = s['watch-short'];
-  is('watch-short: marker seen', short?.marker?.had, true);
-  is('watch-short: marker origin', short?.marker?.origin, 'shorts');
-  is('watch-short: marker gone after load', short?.marker?.searchHasMarkerAfterLoad, false);
-  is('watch-short: no navigation nobody asked for', short?.marker?.navigationsNobodyAskedFor, 0);
-  is('watch-short: content played', short?.playback?.contentPlaying, true);
-  is('watch-short: player says Short', short?.player?.shortsEligible, true);
-  is('watch-short: sidebar shelf selector matches', short?.dom?.sidebar?.shelfElements, 1);
-  is('watch-short: canonical link shape', short?.canonical, '/shorts/{id}');
-  is('watch-short: loop wrapped', short?.loop?.wrapped, true);
-  is('watch-short: no ended event while looping', short?.loop?.endedEvents, 0);
-  is('watch-short: page did not move on', short?.loop?.navigationStarted, false);
-  is('watch-short: Autoplay was on', short?.loop?.autoplayToggle, true);
+  // --- Home, and the search that replaces it when the home page is empty ---
+  if (scenario.feed) {
+    is('home: 18 Shorts in the page data', s.home?.pageData?.lockups, 18);
+    is(
+      'home: two Shorts shelves in the page data',
+      s.home?.pageData?.shelves?.filter((shelf: Loose) => shelf.iconType === 'YOUTUBE_SHORTS_BRAND_24')
+        .length,
+      2,
+    );
+    is('home: shelf selector matches both shelves', s.home?.dom?.probe?.homeShelf, 2);
+    is('home: tile link selector matches every tile', s.home?.dom?.probe?.shortsTileLink, 18);
+    is('home: show more found', s.home?.showMore?.button, true);
+    is('home: 5 tiles shown before show more', s.home?.showMore?.before?.displayed, 5);
+    is('home: 9 tiles shown after show more', s.home?.showMore?.after?.displayed, 9);
+    is(
+      'home: show more made no request',
+      s.home?.showMore?.after?.browseRequests,
+      s.home?.showMore?.before?.browseRequests,
+    );
+    is('home: shelf put back', s.home?.showMore?.restoredTo, 5);
+    answered('home: endpoint benchmark answered', s.home?.benchmark?.endpoint?.[0]);
+    answered('home: HTML benchmark answered', s.home?.benchmark?.html?.[0]);
+  } else {
+    is('home: no Shorts in the page data', s.home?.pageData?.lockups, 0);
+    is('home: no shelf on the page', s.home?.dom?.probe?.homeShelf, 0);
+    is('home: the grid is there all the same', s.home?.dom?.probe?.homeGrid, 1);
+    is('home: no benchmark without Shorts', s.home?.benchmark, undefined);
+    is('search: 15 Shorts in the page data', s.search?.pageData?.lockups, 15);
+    is(
+      'search: three shelves in the page data',
+      s.search?.pageData?.shelves?.filter((shelf: Loose) => shelf.container === 'gridShelfViewModel').length,
+      3,
+    );
+    is(
+      'search: Shorts listed as video rows are told apart',
+      s.search?.pageData?.videoRows?.rows?.['videoRenderer reel'],
+      3,
+    );
+    is('search: shelf selector matches the shelves', s.search?.dom?.probe?.searchShelf, 3);
+    is('search: tile link selector matches every tile', s.search?.dom?.probe?.shortsTileLink, 15);
+    is('search: rows that link to a Short', s.search?.dom?.videoRows?.linkingToShorts, 3);
+    answered('search: endpoint benchmark answered', s.search?.benchmark?.endpoint?.[0]);
+    // The mock answers a watch-page lookup with a redirect in this scenario, as YouTube does for a robot.
+    if (scenario.watchRedirect)
+      is(
+        'search: an HTML lookup that is redirected away counts as failed',
+        s.search?.benchmark?.html?.[0]?.ok,
+        0,
+      );
+    else answered('search: HTML benchmark answered', s.search?.benchmark?.html?.[0]);
+  }
 
+  // --- Guide: both layouts, both states ---
+  const guide = s.home?.guide;
+  is('guide: button pressed', guide?.toggledByKit, true);
+  is('guide: put back', guide?.restored, true);
+  const wide = scenario.guide === 'wide' ? guide?.initial : guide?.afterToggle;
+  const narrow = scenario.guide === 'wide' ? guide?.afterToggle : guide?.initial;
+  check(
+    name,
+    'guide: wide guide shown in one state',
+    wide?.expandedDisplayed > 0,
+    String(wide?.expandedDisplayed),
+  );
+  check(
+    name,
+    'guide: narrow guide shown in one state',
+    narrow?.miniDisplayed > 0,
+    String(narrow?.miniDisplayed),
+  );
+  is('guide: narrow Shorts entry matches the selector', narrow?.selectorMatches?.miniGuideShortsEntry, 1);
+  is(
+    'guide: wide Shorts entry and the selector',
+    wide?.selectorMatches?.guideShortsEntry,
+    scenario.guide === 'wide' ? 0 : 1,
+  );
+  is('guide: wide Shorts entry found through its data', wide?.shortsEntries?.expanded?.length, 1);
+  is('guide: both Shorts entries found through their data', guide?.afterToggle?.data?.shorts?.length, 2);
+  if (scenario.guide === 'wide') {
+    is('guide: no narrow guide before the button is pressed', guide?.initial?.miniEntries, 0);
+    const entry = guide?.initial?.data?.shorts?.[0];
+    is('guide: wide Shorts entry has no link target', entry?.anchorHref, 'none');
+    is('guide: wide Shorts entry is known by its icon', entry?.iconType, 'TAB_SHORTS_CAIRO');
+  }
+
+  // --- The watch page of a Short, loaded cold with the marker ---
+  if (!scenario.watchRedirect) {
+    const short = s['watch-short'];
+    is('watch-short: marker seen', short?.marker?.had, true);
+    is('watch-short: marker origin', short?.marker?.origin, 'shorts');
+    is('watch-short: marker gone after load', short?.marker?.searchHasMarkerAfterLoad, false);
+    is('watch-short: no navigation nobody asked for', short?.marker?.navigationsNobodyAskedFor, 0);
+    is('watch-short: content played', short?.playback?.contentPlaying, true);
+    is('watch-short: player says Short', short?.player?.shortsEligible, true);
+    is('watch-short: sidebar shelf selector matches', short?.dom?.sidebar?.shelfElements, 1);
+    is('watch-short: canonical link shape', short?.canonical, '/shorts/{id}');
+    is('watch-short: loop wrapped', short?.loop?.wrapped, true);
+    is('watch-short: no ended event while looping', short?.loop?.endedEvents, 0);
+    is('watch-short: page did not move on', short?.loop?.navigationStarted, false);
+    is('watch-short: Autoplay was on', short?.loop?.autoplayToggle, true);
+  }
+
+  // --- Navigation inside the app ---
   const long = s['inapp-long'];
   is('inapp-long: navigation finished', long?.finished, true);
-  is('inapp-long: by clicking a recommendation', long?.action, 'clicked-a-recommendation');
-  is('inapp-long: same video element', long?.videoElement?.sameElement, true);
-  is('inapp-long: leftover loop noticed', long?.videoElement?.loopAfterNavigation, true);
+  is('inapp-long: started on', long?.startedOn, scenario.watchRedirect ? 'results' : 'watch');
+  is(
+    'inapp-long: what was clicked',
+    long?.action,
+    scenario.watchRedirect ? 'clicked-a-video-link' : 'clicked-a-recommendation',
+  );
+  is('inapp-long: on a watch page', long?.onWatchPage, true);
   is(
     'inapp-long: first event with player data',
     long?.timeline?.firstEventWithPlayer?.type,
     'yt-page-data-fetched',
   );
   check(
-    scenario,
+    name,
     'inapp-long: playing was timed',
     typeof long?.timeline?.firstPlayingAfterLoadstart === 'number',
     JSON.stringify(long?.timeline?.firstPlayingAfterLoadstart),
   );
   is('inapp-long: content played', long?.playback?.contentPlaying, true);
+  is('inapp-long: player says not a Short', long?.player?.shortsEligible, false);
+  if (!scenario.watchRedirect) {
+    is('inapp-long: same video element', long?.videoElement?.sameElement, true);
+    is('inapp-long: leftover loop noticed', long?.videoElement?.loopAfterNavigation, true);
+  }
 
   const back = s['inapp-back'];
   is('inapp-back: finished', back?.finished, true);
-  is('inapp-back: back on the Short', back?.backOnTheShort, true);
+  is('inapp-back: returned to', back?.returnedTo, scenario.watchRedirect ? 'results' : 'watch');
+  is('inapp-back: back on the Short', back?.backOnTheShort, !scenario.watchRedirect);
   is('inapp-back: marker did not come back', back?.searchHasMarker, false);
   is('inapp-short: router reacted', s['inapp-short']?.action?.strategy, 'yt-navigate');
   is('inapp-short: on the Short', s['inapp-short']?.onTheShort, true);
+  is('inapp-short: player says Short', s['inapp-short']?.player?.shortsEligible, true);
+  is('inapp-short: sidebar shelf selector matches', s['inapp-short']?.dom?.sidebar?.shelfElements, 1);
   is('inapp-home: on home', s['inapp-home']?.onHome, true);
-  is('inapp-home: shelf appeared', s['inapp-home']?.shelfAppeared, true);
-  is('inapp-home: Shorts in the navigation data', s['inapp-home']?.shortsInPageData, 18);
-  is('cold-short: content played', s['cold-short']?.playback?.contentPlaying, true);
-  if (mode === 'lab')
-    is(
-      'cold-short: without loop the page moves on',
-      s['cold-short']?.advanceWithoutLoop?.navigationStarted,
-      true,
+  is('inapp-home: shelf appeared', s['inapp-home']?.shelfAppeared, scenario.feed);
+  is('inapp-home: Shorts in the navigation data', s['inapp-home']?.shortsInPageData, scenario.feed ? 18 : 0);
+
+  // --- Cold loads ---
+  if (!scenario.watchRedirect) {
+    is('cold-short: content played', s['cold-short']?.playback?.contentPlaying, true);
+    if (scenario.mode === 'lab')
+      is(
+        'cold-short: without loop the page moves on',
+        s['cold-short']?.advanceWithoutLoop?.navigationStarted,
+        true,
+      );
+    else is('cold-short: no control case in the owner run', s['cold-short']?.advanceWithoutLoop, undefined);
+    // With the feed the first ordinary video has an ad. From the search the first has none, and a
+    // signed-out run then opens another one, which has.
+    const hunted = !scenario.feed && scenario.session === 'logged-out';
+    const withAd = hunted ? s['cold-long-2'] : s['cold-long'];
+    is('cold-long: ad on the first video', s['cold-long']?.timeline?.adSeen, !hunted);
+    is('cold-long: one more video only while no ad was seen', s['cold-long-2'] !== undefined, hunted);
+    is('cold-long: and no third one', s['cold-long-3'], undefined);
+    is('cold-long: ad seen', withAd?.timeline?.adSeen, true);
+    check(
+      name,
+      'cold-long: playing during the ad was timed',
+      typeof withAd?.timeline?.firstPlayingDuringAd === 'number',
     );
-  else is('cold-short: no control case in the owner run', s['cold-short']?.advanceWithoutLoop, undefined);
-  is('cold-long: ad seen', s['cold-long']?.timeline?.adSeen, true);
-  check(
-    scenario,
-    'cold-long: playing during the ad was timed',
-    typeof s['cold-long']?.timeline?.firstPlayingDuringAd === 'number',
-  );
-  is('cold-long: content played after the ad', s['cold-long']?.playback?.contentPlaying, true);
-  is('cold-long: player says not a Short', s['cold-long']?.player?.shortsEligible, false);
-  is('cold-long: no loop on a long video', s['cold-long']?.loopOnLongForm, false);
-  if (session === 'logged-in') {
+    is('cold-long: content played after the ad', withAd?.playback?.contentPlaying, true);
+    is('cold-long: the player data announces the ad', withAd?.player?.adPlacements > 0, true);
+    is('cold-long: content played', s['cold-long']?.playback?.contentPlaying, true);
+    is('cold-long: player says not a Short', s['cold-long']?.player?.shortsEligible, false);
+    is('cold-long: no loop on a long video', s['cold-long']?.loopOnLongForm, false);
+  }
+  if (scenario.session === 'logged-in') {
     is('subscriptions: Shorts shelf in the page data', s.subscriptions?.pageData?.lockups, 6);
     is('subscriptions: shelf selector matches', s.subscriptions?.dom?.probe?.homeShelf, 1);
   }
@@ -251,36 +375,60 @@ function checkProbe(
     );
 }
 
-async function scenario(name: string, mode: RunMode, signedIn: boolean, extensionDir: string): Promise<void> {
-  const mock = await startMock({ session: signedIn ? 'logged-in' : 'logged-out' });
+async function run(scenario: Scenario, extensionDir: string): Promise<void> {
+  const name = scenario.name;
+  const mode = scenario.mode;
+  const mock = await startMock({
+    session: scenario.session,
+    home: scenario.feed ? 'feed' : 'empty',
+    guide: scenario.guide,
+    watchRedirect: scenario.watchRedirect,
+  });
   const session = await launchKit({ extensionDir, args: mock.browserArgs, ignoreHTTPSErrors: true });
   try {
     console.log(`${name}: running the kit`);
-    const result = await runKit(session, mode, { log: console.log, timeoutMs: 240_000 });
+    const result = await runKit(session, mode, { log: console.log, timeoutMs: 300_000 });
     console.log(`${name}: ${result.timedOut ? 'timed out' : 'finished'} after ${result.seconds}s`);
     if (process.env.KIT_SELFTEST_OUT !== undefined && result.report !== undefined) {
       // The mock's data is made up, so this report is safe to keep around while debugging.
       mkdirSync(process.env.KIT_SELFTEST_OUT, { recursive: true });
       writeFileSync(
-        join(process.env.KIT_SELFTEST_OUT, `${mode}.json`),
+        join(process.env.KIT_SELFTEST_OUT, `${name.replace(/[^a-z0-9]+/gi, '-')}.json`),
         `${JSON.stringify(result.report, null, 2)}\n`,
       );
     }
     check(name, 'the run ended in time', !result.timedOut);
     check(name, 'the private run state was deleted', !result.runStateLeft);
-    checkReport(name, mode, signedIn ? 'logged-in' : 'logged-out', result.report);
-    const origins = [...session.origins].filter((origin) => origin !== 'https://www.youtube.com');
+    checkReport(scenario, result.report);
+    // The "other site" of a redirected watch page is this mock as well.
+    const allowed = [
+      'https://www.youtube.com',
+      ...(scenario.watchRedirect ? [`https://${OFFSITE_HOST}`] : []),
+    ];
+    const origins = [...session.origins].filter((origin) => !allowed.includes(origin));
     check(name, 'no request left the mock YouTube', origins.length === 0, origins.join(', '));
     const lookups = mock.requests.filter(
       (line) => line === 'POST www.youtube.com /youtubei/v1/player',
     ).length;
     check(name, 'the benchmark asked the player endpoint', lookups > 0, String(lookups));
-
-    const rules = await setRules(session, true);
-    if (mode === 'owner') {
-      check(name, 'the owner build has no redirect rules', rules.available === false);
+    const offsite = mock.requests.filter((line) => line.includes(` ${OFFSITE_HOST} `)).length;
+    check(
+      name,
+      'the other site was reached only when the mock redirects there',
+      scenario.watchRedirect ? offsite > 0 : offsite === 0,
+      String(offsite),
+    );
+    if (!scenario.routing) {
+      if (mode === 'owner')
+        check(
+          name,
+          'the owner build has no redirect rules',
+          (await setRules(session, true)).available === false,
+        );
       return;
     }
+
+    const rules = await setRules(session, true);
     console.log(`${name}: probing the redirect rules`);
     check(name, 'the lab build has the redirect rules', rules.available && rules.enabled);
     const id = rawId(1);
@@ -335,8 +483,42 @@ async function scenario(name: string, mode: RunMode, signedIn: boolean, extensio
 }
 
 const built = await buildCaptureKit();
-await scenario('signed out, lab build', 'lab', false, built.lab);
-await scenario('signed in, owner build', 'owner', true, built.owner);
+await run(
+  {
+    name: 'signed out with no history, lab build',
+    mode: 'lab',
+    session: 'logged-out',
+    feed: false,
+    guide: 'wide',
+    watchRedirect: false,
+    routing: true,
+  },
+  built.lab,
+);
+await run(
+  {
+    name: 'signed in, owner build',
+    mode: 'owner',
+    session: 'logged-in',
+    feed: true,
+    guide: 'classic',
+    watchRedirect: false,
+    routing: false,
+  },
+  built.owner,
+);
+await run(
+  {
+    name: 'watch pages redirected to another site, owner build',
+    mode: 'owner',
+    session: 'logged-out',
+    feed: false,
+    guide: 'wide',
+    watchRedirect: true,
+    routing: false,
+  },
+  built.owner,
+);
 
 if (failures.length > 0) {
   console.error(`\nCapture kit self-test FAILED: ${failures.length} problem(s)`);

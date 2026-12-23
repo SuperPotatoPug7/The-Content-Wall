@@ -65,7 +65,7 @@ const assertLive = (): void => {
   if (seen.restoredFromCache) throw new StaleDocument();
 };
 
-/** The run was stopped or replaced while this document was working on it. */
+/** The run was stopped, replaced or moved on by the background worker while this document was working on it. */
 export class RunStopped extends Error {
   constructor() {
     super('the run was stopped');
@@ -139,10 +139,16 @@ export async function loadRun(): Promise<RunState | undefined> {
   return stored[STORAGE.run] as RunState | undefined;
 }
 
-/** Saves the run's progress, unless the run was stopped or replaced in the meantime. */
+/** Throws unless `run` is still the stored run, and the background worker has not moved it on since. */
+export async function assertCurrent(run: RunState): Promise<void> {
+  const stored = await loadRun();
+  if (stored?.id !== run.id || stored.epoch !== run.epoch) throw new RunStopped();
+}
+
+/** Saves the run's progress, unless the run was stopped, replaced or moved on in the meantime. */
 export async function saveRun(run: RunState): Promise<void> {
   assertLive();
-  if ((await loadRun())?.id !== run.id) throw new RunStopped();
+  await assertCurrent(run);
   await chrome.storage.local.set({ [STORAGE.run]: run });
 }
 
