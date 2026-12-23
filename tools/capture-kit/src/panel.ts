@@ -93,10 +93,18 @@ async function render(): Promise<void> {
   if (report) {
     row(facts, 'Session', report.run.session);
     row(facts, 'Capture date', report.run.captureDate);
-    row(facts, 'Steps done', `${report.run.phases.length} of ${PHASES.length - 1}`);
+    // A step that did not run and has no note was not needed: the search, when the home page had Shorts.
+    const notNeeded = PHASES.filter(
+      (phase) =>
+        phase !== 'done' &&
+        !report.run.phases.includes(phase) &&
+        !report.errors.some((note) => note.startsWith(`${phase}:`)),
+    );
+    row(facts, 'Steps done', String(report.run.phases.length));
+    if (report.run.completed && notNeeded.length > 0) row(facts, 'Steps not needed', notNeeded.join(', '));
     row(facts, 'Sanitised samples', String(report.fixtures.length));
     row(facts, 'Parts refused by the guard', String(countRefusals(report.spikes)));
-    row(facts, 'Notes', String(report.errors.length));
+    row(facts, 'Notes', report.errors.length === 0 ? 'none' : report.errors.join('\n'));
     if (currentProblems.length > 0) row(facts, 'Final check', currentProblems.slice(0, 8).join('; '));
   }
 
