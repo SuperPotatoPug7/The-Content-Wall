@@ -75,6 +75,15 @@
     if (!root || root.dataset.mockReady) return;
     root.dataset.mockReady = '1';
     const video = root.querySelector('video');
+    // The Autoplay switch: a press flips it, and the browser remembers it for the pages that follow.
+    const autoplay = root.querySelector('.ytp-autonav-toggle-button');
+    const remembered = localStorage.getItem('mock-autoplay');
+    if (remembered !== null) autoplay.setAttribute('aria-checked', remembered);
+    autoplay.closest('button').addEventListener('click', () => {
+      const next = autoplay.getAttribute('aria-checked') === 'true' ? 'false' : 'true';
+      autoplay.setAttribute('aria-checked', next);
+      localStorage.setItem('mock-autoplay', next);
+    });
     const showingAd = () => root.classList.contains('ad-showing');
     root.getPlayerState = () => (video.ended ? 0 : video.paused ? 2 : 1);
     root.getAdState = () => (showingAd() ? 1 : -1);

@@ -7,10 +7,12 @@
  * The mock's pages are full of planted "private" values. The test passes only if the kit's run
  * completes, finds what the mock holds, and the report contains none of the planted values.
  *
- * Five runs: the lab build signed out in a browser without history (empty home page, so the run
+ * Seven runs: the lab build signed out in a browser without history (empty home page, so the run
  * searches; then the redirect-rule probe), the owner build signed in (a home page with Shorts), the
  * owner build signed out, the owner build on a network whose watch pages are redirected to another
- * site, and a run that is ended with the "Stop" button.
+ * site, a run that is ended with the "Stop" button, and the two things the owner's first signed-out
+ * run met: a search page that lists its Shorts as ordinary rows only, in a browser whose Autoplay is
+ * off, and a browser that blocks ads.
  *
  * The owner build is driven the way the owner drives it: the run starts with the "Start capture"
  * button on the kit's page, and the report is the file that "Download report" hands out.
@@ -79,6 +81,12 @@ interface Scenario {
   routing: boolean;
   /** Press "Stop" this long after the start. The run then ends early and its report stays open. */
   stopAfterMs?: number;
+  /** The search page has no Shorts shelf: its Shorts are ordinary rows, and it lists two ordinary videos. */
+  rowsOnly?: boolean;
+  /** The Autoplay switch is off when the run starts. */
+  autoplayOff?: boolean;
+  /** The browser blocks ads. */
+  adBlock?: boolean;
 }
 
 const GIVEN_UP: readonly string[] = ['watch-short', 'cold-short', 'cold-long'];
@@ -153,17 +161,22 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     countRefusals(report.spikes) === 0,
     `${countRefusals(report.spikes)} refusals`,
   );
+  // A signed-out run that saw no advertisement says so, and says what the page data showed of one.
+  const wanted: string[] = [];
   if (scenario.watchRedirect) {
-    const wanted = GIVEN_UP.map((phase) => `${phase}: given up, its page left www.youtube.com`);
-    check(
-      name,
-      'the notes say which steps were given up, and nothing else',
-      report.errors.join(' | ') === wanted.join(' | '),
-      report.errors.join(' | '),
-    );
-  } else {
-    check(name, 'no notes', report.errors.length === 0, report.errors.join(' | '));
+    wanted.push(...GIVEN_UP.map((phase) => `${phase}: given up, its page left www.youtube.com`));
+    wanted.push('no advertisement played in 2 video(s), and the page data announced none');
   }
+  if (scenario.adBlock)
+    wanted.push(
+      'no advertisement played in 6 video(s), and ad fields of the page data had been emptied or replaced, which is what an ad blocker does: the ad check needs a browser without one',
+    );
+  check(
+    name,
+    wanted.length === 0 ? 'no notes' : 'the notes say what was given up or not seen, and nothing else',
+    report.errors.join(' | ') === wanted.join(' | '),
+    report.errors.join(' | '),
+  );
 
   for (const fixture of report.fixtures) {
     const problems = checkFixtureText(serializeFixture({ _fixture: fixture.header, data: fixture.data }));
@@ -218,7 +231,23 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     is('home: no shelf on the page', s.home?.dom?.probe?.homeShelf, 0);
     is('home: the grid is there all the same', s.home?.dom?.probe?.homeGrid, 1);
     is('home: no benchmark without Shorts', s.home?.benchmark, undefined);
+  }
+  if (!scenario.feed && scenario.rowsOnly) {
+    is('search: no Shorts shelf in the page data', s.search?.pageData?.lockups, 0);
+    is(
+      'search: eighteen Shorts listed as video rows',
+      s.search?.pageData?.videoRows?.rows?.['videoRenderer reel'],
+      18,
+    );
+    is('search: the run takes its Shorts from those rows', s.search?.shortsTakenFrom, 'rows');
+    is('search: no shelf on the page', s.search?.dom?.probe?.searchShelf, 0);
+    is('search: rows that link to a Short', s.search?.dom?.videoRows?.linkingToShorts, 18);
+    answered('search: endpoint benchmark answered', s.search?.benchmark?.endpoint?.[0]);
+    is('search: all three endpoint rounds ran', s.search?.benchmark?.endpoint?.length, 3);
+    answered('search: HTML benchmark answered', s.search?.benchmark?.html?.[0]);
+  } else if (!scenario.feed) {
     is('search: 15 Shorts in the page data', s.search?.pageData?.lockups, 15);
+    is('search: the run takes its Shorts from the shelves', s.search?.shortsTakenFrom, 'shelves');
     is(
       'search: three shelves in the page data',
       s.search?.pageData?.shelves?.filter((shelf: Loose) => shelf.container === 'gridShelfViewModel').length,
@@ -309,6 +338,28 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     is('watch-short: no ended event while looping', short?.loop?.endedEvents, 0);
     is('watch-short: page did not move on', short?.loop?.navigationStarted, false);
     is('watch-short: Autoplay was on', short?.loop?.autoplayToggle, true);
+    is(
+      'watch-short: where the kit found the Autoplay switch',
+      short?.loop?.autoplay?.before,
+      scenario.autoplayOff !== true,
+    );
+    is(
+      'watch-short: the kit switches Autoplay on only where it is off and nobody is signed in',
+      short?.loop?.autoplay?.switchedOnByKit,
+      scenario.autoplayOff === true && scenario.session === 'logged-out',
+    );
+    is(
+      'watch-short: the player never reached its ended state while looping',
+      short?.loop?.playerStates?.['0'],
+      undefined,
+    );
+    check(
+      name,
+      'watch-short: the player states were recorded',
+      short?.loop?.playerStates?.['1'] > 0,
+      JSON.stringify(short?.loop?.playerStates),
+    );
+    is('watch-short: no ad during the looping test', short?.loop?.adDuringTest, false);
   }
 
   // --- Navigation inside the app ---
@@ -356,29 +407,52 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
   if (!scenario.watchRedirect) {
     is('cold-short: content played', s['cold-short']?.playback?.contentPlaying, true);
     // The control case lets YouTube pick a video. It runs only where no account would see that video.
-    if (scenario.mode === 'lab' || scenario.session === 'logged-out')
+    if (scenario.mode === 'lab' || scenario.session === 'logged-out') {
+      const control = s['cold-short']?.advanceWithoutLoop;
+      is('cold-short: without loop the page moves on', control?.navigationStarted, true);
+      is('cold-short: Autoplay was on for the control', control?.autoplay?.during, true);
+      // The browser remembers the switch, so the control finds it on and has nothing to press.
+      is('cold-short: the control did not have to switch Autoplay on again', control?.autoplay?.before, true);
       is(
-        'cold-short: without loop the page moves on',
-        s['cold-short']?.advanceWithoutLoop?.navigationStarted,
-        true,
+        'cold-short: the Autoplay switch is put back where the kit found it',
+        s['cold-short']?.autoplayPutBack?.after,
+        scenario.autoplayOff ? false : undefined,
       );
-    else is('cold-short: no control case signed in', s['cold-short']?.advanceWithoutLoop, undefined);
+    } else is('cold-short: no control case signed in', s['cold-short']?.advanceWithoutLoop, undefined);
     is('cold-short: the loop test is not repeated once it has run', s['cold-short']?.loop, undefined);
-    // With the feed the first ordinary video has an ad. From the search the first has none, and a
-    // signed-out run then opens another one, which has.
-    const hunted = !scenario.feed && scenario.session === 'logged-out';
-    const withAd = hunted ? s['cold-long-2'] : s['cold-long'];
-    is('cold-long: ad on the first video', s['cold-long']?.timeline?.adSeen, !hunted);
-    is('cold-long: one more video only while no ad was seen', s['cold-long-2'] !== undefined, hunted);
-    is('cold-long: and no third one', s['cold-long-3'], undefined);
-    is('cold-long: ad seen', withAd?.timeline?.adSeen, true);
-    check(
-      name,
-      'cold-long: playing during the ad was timed',
-      typeof withAd?.timeline?.firstPlayingDuringAd === 'number',
-    );
-    is('cold-long: content played after the ad', withAd?.playback?.contentPlaying, true);
-    is('cold-long: the player data announces the ad', withAd?.player?.adPlacements > 0, true);
+    if (scenario.adBlock) {
+      is('cold-long: no ad in a browser that blocks ads', s['cold-long']?.timeline?.adSeen, false);
+      is(
+        'cold-long: a script stands in for all three ad fields',
+        s['cold-long']?.player?.adFields?.replaced,
+        3,
+      );
+      is('cold-long: no further video once a blocker is evident', s['cold-long-2'], undefined);
+      is('ad summary: no ad seen', s['ad-summary']?.withAd, 0);
+      check(name, 'ad summary: the blocker is counted', s['ad-summary']?.adFieldsReplaced > 0);
+    } else {
+      // With the feed the first ordinary video has an ad. From a search with shelves the first has
+      // none and the second has. From a search that lists two ordinary videos the run goes on with
+      // the recommendations of the watch pages, and the third video has one.
+      const hunted = !scenario.feed && scenario.session === 'logged-out';
+      const adAt = !hunted ? 1 : scenario.rowsOnly ? 3 : 2;
+      const key = (n: number): string => (n === 1 ? 'cold-long' : `cold-long-${n}`);
+      const withAd = s[key(adAt)];
+      for (let n = 1; n < adAt; n += 1)
+        is(`cold-long: no ad on video ${n}, so another is opened`, s[key(n)]?.timeline?.adSeen, false);
+      is(`cold-long: ad seen on video ${adAt}`, withAd?.timeline?.adSeen, true);
+      is('cold-long: and no video after it', s[key(adAt + 1)], undefined);
+      check(
+        name,
+        'cold-long: playing during the ad was timed',
+        typeof withAd?.timeline?.firstPlayingDuringAd === 'number',
+      );
+      is('cold-long: content played after the ad', withAd?.playback?.contentPlaying, true);
+      is('cold-long: the player data announces the ad', withAd?.player?.adPlacements > 0, true);
+      is('cold-long: two of the three ad fields are filled', withAd?.player?.adFields?.filled, 2);
+      is('cold-long: no script stands in for an ad field', withAd?.player?.adFields?.replaced, 0);
+      check(name, 'ad summary: an ad was seen', s['ad-summary']?.withAd >= 1);
+    }
     is('cold-long: content played', s['cold-long']?.playback?.contentPlaying, true);
     is('cold-long: player says not a Short', s['cold-long']?.player?.shortsEligible, false);
     is('cold-long: no loop on a long video', s['cold-long']?.loopOnLongForm, false);
@@ -466,6 +540,9 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
     home: scenario.feed ? 'feed' : 'empty',
     guide: scenario.guide,
     watchRedirect: scenario.watchRedirect,
+    search: scenario.rowsOnly ? 'rows' : 'shelves',
+    autoplay: scenario.autoplayOff ? 'off' : 'on',
+    adBlock: scenario.adBlock === true,
   });
   const session = await launchKit({ extensionDir, args: mock.browserArgs, ignoreHTTPSErrors: true });
   try {
@@ -635,6 +712,28 @@ const SCENARIOS: readonly Scenario[] = [
     watchRedirect: false,
     routing: false,
     stopAfterMs: 12_000,
+  },
+  {
+    name: 'signed out, Shorts only as search rows, Autoplay off, owner build',
+    mode: 'owner',
+    session: 'logged-out',
+    feed: false,
+    guide: 'wide',
+    watchRedirect: false,
+    routing: false,
+    rowsOnly: true,
+    autoplayOff: true,
+  },
+  {
+    name: 'signed out in a browser that blocks ads, owner build',
+    mode: 'owner',
+    session: 'logged-out',
+    feed: false,
+    guide: 'wide',
+    watchRedirect: false,
+    routing: false,
+    rowsOnly: true,
+    adBlock: true,
   },
 ];
 

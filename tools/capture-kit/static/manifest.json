@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "The Content Wall: capture kit (Milestone 0)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Development tool. Runs one scripted capture on YouTube and exports a sanitised report. Remove it after use.",
   "minimum_chrome_version": "111",
   "permissions": [

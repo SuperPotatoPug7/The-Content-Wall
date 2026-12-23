@@ -12,6 +12,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { KIT_VERSION } from '../tools/capture-kit/src/protocol.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const kit = join(root, 'tools/capture-kit');
@@ -55,7 +56,8 @@ export async function buildCaptureKit(): Promise<KitBuild> {
     });
     cpSync(join(kit, 'static/panel.html'), join(dir, 'panel.html'));
     cpSync(join(kit, 'README.md'), join(dir, 'README.md'));
-    const variant: Manifest = { ...manifest };
+    // One version for the browser's extensions page and for the report: the one the kit's code names.
+    const variant: Manifest = { ...manifest, version: KIT_VERSION };
     if (withRules) {
       variant.name = `${manifest.name} (lab)`;
       mkdirSync(join(dir, 'rules'));

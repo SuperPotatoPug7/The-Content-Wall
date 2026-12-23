@@ -306,6 +306,23 @@ function rowTarget(renderer: unknown): 'reel' | 'watch' | 'unknown' {
 }
 
 /**
+ * Real ids of the Shorts that a document lists as ordinary video rows, in page order. A search page
+ * can hold no Shorts shelf at all and still list mostly Shorts this way (seen live 2026-12-23, signed
+ * out). They stay in the browser.
+ */
+export function rowShortIdsIn(root: unknown, limit = 24): string[] {
+  const ids: string[] = [];
+  for (const key of VIDEO_ROWS) {
+    for (const renderer of findAll(root, key, limit * 6)) {
+      const id = dig(renderer, ['videoId']);
+      if (rowTarget(renderer) !== 'reel' || typeof id !== 'string' || !VIDEO_ID_SHAPE.test(id)) continue;
+      if (!ids.includes(id) && ids.length < limit) ids.push(id);
+    }
+  }
+  return ids;
+}
+
+/**
  * Real ids of ordinary videos in a document (the neighbours of the Shorts). They stay in the
  * browser. A row that opens the Shorts player is a Short listed as a video, and is left out.
  */
@@ -365,7 +382,44 @@ export interface PlayerShape {
   readonly adPlacements: number;
   readonly playerAds: number;
   readonly adSlots: number;
+  readonly adFields: AdFieldsShape;
   readonly topLevelKeys: string[];
+}
+
+/**
+ * The three fields with which a player response announces advertisements. An ad blocker leaves its
+ * mark here: the fields are still named, but they hold nothing, or a script has put itself in their
+ * place. Without this a run that saw no ad cannot say whether there was none to see.
+ */
+export interface AdFieldsShape {
+  /** How many of the three fields the response names. */
+  readonly named: number;
+  /** How many of them are lists, as YouTube sends them. */
+  readonly lists: number;
+  /** How many are lists with something in them: an ad was announced. */
+  readonly filled: number;
+  /** How many are read through a function instead of holding a value: a script replaced them. */
+  readonly replaced: number;
+}
+
+const AD_FIELDS = ['adPlacements', 'playerAds', 'adSlots'] as const;
+
+export function describeAdFields(raw: unknown): AdFieldsShape {
+  const shape = { named: 0, lists: 0, filled: 0, replaced: 0 };
+  if (!isObj(raw)) return shape;
+  for (const field of AD_FIELDS) {
+    const descriptor = Object.getOwnPropertyDescriptor(raw, field);
+    if (descriptor === undefined) continue;
+    shape.named += 1;
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+      shape.replaced += 1;
+      continue;
+    }
+    if (!Array.isArray(descriptor.value)) continue;
+    shape.lists += 1;
+    if (descriptor.value.length > 0) shape.filled += 1;
+  }
+  return shape;
 }
 
 const portrait = (format: unknown): boolean | null => {
@@ -398,6 +452,7 @@ export function describePlayerResponse(raw: unknown): PlayerShape {
     adPlacements: count(dig(raw, ['adPlacements'])),
     playerAds: count(dig(raw, ['playerAds'])),
     adSlots: count(dig(raw, ['adSlots'])),
+    adFields: describeAdFields(raw),
     topLevelKeys: isObj(raw) ? safeKeys(Object.keys(raw)) : [],
   };
 }

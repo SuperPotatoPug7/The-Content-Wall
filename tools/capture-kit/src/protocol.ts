@@ -3,7 +3,7 @@ import type { DomNode } from '../../sanitizer/dom.ts';
 import type { FixtureHeader } from '../../sanitizer/fixture.ts';
 import type { Json } from '../../sanitizer/sanitize.ts';
 
-export const KIT_VERSION = '0.1.0';
+export const KIT_VERSION = '0.2.0';
 
 /** Marks the kit's window messages between the two content-script worlds. */
 export const CHANNEL = '__cw_capture_kit__';
@@ -93,6 +93,11 @@ export interface RunState {
   idsFrom: 'home' | 'search' | null;
   /** How many extra ordinary videos were opened because no advertisement had been seen yet. */
   adHunt: number;
+  /**
+   * The kit switched YouTube's Autoplay on for the looping test, in a browser that is not signed in,
+   * and has not switched it back yet.
+   */
+  autoplaySwitchedOn: boolean;
   /** Set just before an in-page navigation, to notice when YouTube answered with a full page load instead. */
   expectInApp: boolean;
   startedAt: number;
@@ -143,11 +148,14 @@ export const STORAGE = { run: 'run', report: 'report', ruleLog: 'ruleLog' } as c
  */
 export const SEARCH_PATH = '/results?search_query=cooking';
 
-/** A phase that runs longer than this is skipped by the background worker. */
-export const PHASE_LIMIT_MS = 170_000;
+/**
+ * A phase that runs longer than this is skipped by the background worker. The longest a step can
+ * legitimately take is the wait for an advertisement to end (100 s) and then its tests.
+ */
+export const PHASE_LIMIT_MS = 240_000;
 
 /** A signed-out run opens at most this many extra ordinary videos while it has not seen an advertisement. */
-export const AD_HUNT_LIMIT = 3;
+export const AD_HUNT_LIMIT = 5;
 
 export const nextPhase = (phase: Phase): Phase =>
   PHASES[Math.min(PHASES.indexOf(phase) + 1, PHASES.length - 1)] ?? 'done';

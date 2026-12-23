@@ -10,7 +10,9 @@ import {
   RawStrings,
   standsAlone,
 } from '../tools/capture-kit/src/guard.ts';
+import { adNote, adSummary, closeReport, emptyReport } from '../tools/capture-kit/src/report.ts';
 import {
+  describeAdFields,
   describeLengthFields,
   describePlayerResponse,
   describeShortsData,
@@ -18,6 +20,7 @@ import {
   keyChains,
   keyTree,
   longIdsIn,
+  rowShortIdsIn,
   safeKey,
   shortIdsIn,
 } from '../tools/capture-kit/src/shape.ts';
@@ -270,6 +273,46 @@ describe('shape reports', () => {
     expect(rows.rows).toEqual({ 'videoRenderer watch': 6, 'videoRenderer reel': 3 });
     expect(leaks(rows)).toEqual([]);
     expect(describeVideoRows(rawWatchNextData()).rows).toEqual({ 'compactVideoRenderer watch': 3 });
+    expect(rowShortIdsIn(search)).toEqual([55, 56, 57].map(rawId));
+    expect(rowShortIdsIn(rawWatchNextData())).toEqual([]);
+  });
+
+  it('find the Shorts of a search page that has no Shorts shelf', () => {
+    const search = rawSearchData({ shelves: [], videos: [60, 62], shortRows: [1, 2, 3, 4] });
+    expect(shortIdsIn(search)).toEqual([]);
+    expect(rowShortIdsIn(search)).toEqual([1, 2, 3, 4].map(rawId));
+    expect(rowShortIdsIn(search, 2)).toEqual([1, 2].map(rawId));
+    expect(longIdsIn(search)).toEqual([60, 62].map(rawId));
+    expect(describeVideoRows(search).rows).toEqual({ 'videoRenderer reel': 4, 'videoRenderer watch': 2 });
+  });
+
+  it('say what became of the ad fields of a player response', () => {
+    const none = { named: 0, lists: 0, filled: 0, replaced: 0 };
+    expect(describeAdFields(rawPlayerResponse({ ads: true }))).toEqual({
+      ...none,
+      named: 2,
+      lists: 2,
+      filled: 2,
+    });
+    expect(describeAdFields(rawPlayerResponse())).toEqual(none);
+    expect(describeAdFields(null)).toEqual(none);
+    // Emptied: the fields are still named, and hold nothing.
+    const emptied = {
+      ...rawPlayerResponse({ ads: true }),
+      adPlacements: [],
+      playerAds: undefined,
+      adSlots: [],
+    };
+    expect(describeAdFields(emptied)).toEqual({ ...none, named: 3, lists: 2 });
+    // Replaced: a blocker's script answers for each field, also where the response named none.
+    const replaced = rawPlayerResponse();
+    for (const field of ['adPlacements', 'playerAds', 'adSlots'])
+      Object.defineProperty(replaced, field, { configurable: true, get: () => undefined });
+    expect(Object.keys(replaced)).not.toContain('adPlacements');
+    expect(describeAdFields(replaced)).toEqual({ ...none, named: 3, replaced: 3 });
+    const shape = describePlayerResponse(replaced);
+    expect(shape.adFields.replaced).toBe(3);
+    expect(shape.adPlacements).toBe(0);
   });
 
   it('hide keys that could be ids', () => {
@@ -295,6 +338,89 @@ describe('shape reports', () => {
     ]);
     expect(tree.response).toMatchObject({ playerResponse: 'object', response: 'object', url: 'string' });
     expect(leaks(tree)).toEqual([]);
+  });
+});
+
+describe('the end of a report', () => {
+  const adFields = (named: number, filled: number, replaced = 0): unknown => ({ named, filled, replaced });
+  const played = { playing: true, contentPlaying: true, adSeen: false };
+  const reportWith = (session: 'logged-in' | 'logged-out', spikes: Record<string, unknown>) => {
+    const report = emptyReport('owner');
+    report.run.session = session;
+    report.spikes = spikes;
+    return report;
+  };
+
+  it('counts the videos, the ads and the ad fields over all steps', () => {
+    const summary = adSummary({
+      spikes: {
+        home: { pageData: { present: true } },
+        'watch-short': { playback: played, player: { adFields: adFields(0, 0) } },
+        'inapp-long': {
+          playback: played,
+          timeline: { adSeen: false, navs: [{ shape: { player: { adFields: adFields(2, 2) } } }, {}] },
+        },
+        'inapp-back': { playback: null },
+        'cold-long': {
+          playback: { ...played, adSeen: true },
+          timeline: { adSeen: true, navs: [] },
+          player: { adFields: adFields(3, 0, 3) },
+        },
+        'ad-summary': { videos: 99 },
+      },
+    });
+    expect(summary).toEqual({
+      videos: 3,
+      withAd: 1,
+      playerData: 3,
+      adFieldsNamed: 2,
+      adFieldsFilled: 1,
+      adFieldsReplaced: 1,
+    });
+  });
+
+  it('says in one line why a signed-out run saw no ad', () => {
+    const base = {
+      videos: 4,
+      withAd: 0,
+      playerData: 4,
+      adFieldsNamed: 0,
+      adFieldsFilled: 0,
+      adFieldsReplaced: 0,
+    };
+    expect(adNote(base)).toBe('no advertisement played in 4 video(s), and the page data announced none');
+    expect(adNote({ ...base, adFieldsNamed: 2, adFieldsFilled: 2 })).toBe(
+      'no advertisement played in 4 video(s), although the page data announced one',
+    );
+    expect(adNote({ ...base, adFieldsNamed: 2, adFieldsFilled: 1 })).toMatch(
+      /emptied or replaced.*ad blocker/,
+    );
+    expect(adNote({ ...base, adFieldsNamed: 3, adFieldsReplaced: 3 })).toMatch(
+      /emptied or replaced.*ad blocker/,
+    );
+    expect(adNote({ ...base, withAd: 1 })).toBeNull();
+    expect(adNote({ ...base, videos: 0 })).toBeNull();
+    for (const line of [adNote(base), adNote({ ...base, adFieldsNamed: 3, adFieldsReplaced: 3 })])
+      expect((line ?? '').length).toBeLessThanOrEqual(240);
+  });
+
+  it('closes a report with the summary, and with the note only where nobody is signed in', () => {
+    const spikes = (): Record<string, unknown> => ({
+      'cold-long': { playback: played, player: { adFields: adFields(3, 0, 3) } },
+    });
+    const signedOut = reportWith('logged-out', spikes());
+    closeReport(signedOut);
+    closeReport(signedOut); // both endings of a run may write: the note is not doubled
+    expect(signedOut.run.completed).toBe(true);
+    expect(signedOut.errors).toHaveLength(1);
+    expect(signedOut.errors[0]).toMatch(/^no advertisement played in 1 video/);
+    expect(signedOut.spikes['ad-summary']).toMatchObject({ videos: 1, withAd: 0, adFieldsReplaced: 1 });
+    expect(guardExport(signedOut, null)).toEqual({ ok: true, reasons: [] });
+
+    const signedIn = reportWith('logged-in', spikes());
+    closeReport(signedIn);
+    expect(signedIn.errors).toEqual([]);
+    expect(signedIn.spikes['ad-summary']).toMatchObject({ videos: 1, withAd: 0 });
   });
 });
 

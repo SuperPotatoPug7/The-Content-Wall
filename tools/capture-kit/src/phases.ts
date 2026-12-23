@@ -48,6 +48,7 @@ import {
   type ReportFixture,
   type RunState,
 } from './protocol.ts';
+import { adSummary, closeReport } from './report.ts';
 
 interface Outcome {
   next: Phase;
@@ -57,6 +58,7 @@ interface Outcome {
   attempts?: RunState['attempts'];
   idsFrom?: RunState['idsFrom'];
   adHunt?: number;
+  autoplaySwitchedOn?: boolean;
   /** The same phase goes on with another video: its time limit starts again. */
   restartClock?: boolean;
   /** The phase had nothing to work with. The report says why, and does not list it among the steps that ran. */
@@ -160,6 +162,14 @@ function reload(run: RunState, phase: Phase, url: string): Outcome {
 // Collectors shared by several phases.
 // ---------------------------------------------------------------------------------------------
 
+/** PRIVATE: the real ids a page named. `rowShortIds` are Shorts that the page lists as ordinary video rows. */
+interface PageIds {
+  shortIds: string[];
+  longIds: string[];
+  rowShortIds: string[];
+}
+const NO_IDS: PageIds = { shortIds: [], longIds: [], rowShortIds: [] };
+
 /** Page data (`ytInitialData`, or the data of the last in-page navigation): fixture, shape, and the private ids. */
 async function capturePageData(
   step: StepResult,
@@ -168,15 +178,27 @@ async function capturePageData(
   waitMs = 12_000,
   /** For `nav`: only a navigation that finished at or after this time counts. */
   since = 0,
-): Promise<RunState['priv']> {
+): Promise<PageIds> {
   const answer = await rpc<Info>('initial-data', { source, waitMs, since }, waitMs + 20_000);
   if (!answer.present) {
     step.spikes.pageData = { present: false };
-    return { shortIds: [], longIds: [] };
+    return NO_IDS;
   }
   fixture(step, 'initial-data', label, answer.export?.fixture);
   step.spikes.pageData = { present: true, ...answer.export?.shape, ...refusedSample(answer.export?.fixture) };
-  return answer.private ?? { shortIds: [], longIds: [] };
+  return { ...NO_IDS, ...(answer.private as Partial<PageIds> | undefined) };
+}
+
+/**
+ * The run's ids with the ordinary videos of one more page added at the end, so that the positions
+ * of the ones already there stay what they were. A watch page lists thirty or more recommendations,
+ * where a search may list two.
+ */
+function withMoreVideos(priv: RunState['priv'], found: readonly string[]): RunState['priv'] {
+  const longIds = [...priv.longIds];
+  for (const id of found)
+    if (!longIds.includes(id) && !priv.shortIds.includes(id) && longIds.length < 24) longIds.push(id);
+  return { shortIds: priv.shortIds, longIds };
 }
 
 async function capturePlayer(
@@ -208,6 +230,9 @@ interface PlaybackWait {
   waitedMs: number;
 }
 
+/** How long a step waits for the page's own video once an advertisement has been seen. */
+const AD_WAIT_MS = 100_000;
+
 /** Waits for the page's own video (not an ad) to play. Never clicks anything; calls `play()` once if nothing starts. */
 async function waitForContent(since: number, timeoutMs: number): Promise<PlaybackWait> {
   const started = performance.now();
@@ -226,7 +251,8 @@ async function waitForContent(since: number, timeoutMs: number): Promise<Playbac
       result.playing = Boolean(status.playing);
       if (status.adNow && !result.adSeen) {
         result.adSeen = true;
-        limit = Math.max(limit, 60_000); // an ad may run for a while; it is never skipped by the kit
+        // An ad may run for a while, and the kit never skips one. What matters most is the moment it hands over to the video.
+        limit = Math.max(limit, AD_WAIT_MS);
       }
       if (status.contentPlaying) {
         result.contentPlaying = true;
@@ -735,16 +761,52 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
   return { shortsOnPage: shortIds.length, endpoint, html, htmlFull, lengthFieldsInItems };
 }
 
+const AUTOPLAY_SWITCH = '.ytp-autonav-toggle-button';
+const autoplayState = (): boolean | null => {
+  const checked = document.querySelector(AUTOPLAY_SWITCH)?.getAttribute('aria-checked');
+  return checked === 'true' ? true : checked === 'false' ? false : null;
+};
+
+/** Presses the player's Autoplay switch once if it does not show `wanted`. Says whether it shows it afterwards. */
+async function pressAutoplay(wanted: boolean): Promise<boolean> {
+  if (autoplayState() === wanted) return true;
+  document.querySelector<HTMLElement>(AUTOPLAY_SWITCH)?.click();
+  return until(() => autoplayState() === wanted, 2500, 100);
+}
+
+interface AutoplayForTest {
+  before: boolean | null;
+  switchedOnByKit: boolean;
+  during: boolean | null;
+}
+
+/**
+ * The looping test and its control only mean something with Autoplay on, which is YouTube's default.
+ * In a browser that is not signed in the kit switches it on when it finds it off, and back off after
+ * the control (`restoreAutoplay`). Signed in it leaves the switch alone: that one is the owner's.
+ */
+async function autoplayForTest(): Promise<AutoplayForTest> {
+  const before = autoplayState();
+  const switchedOnByKit = session === 'logged-out' && before === false && (await pressAutoplay(true));
+  return { before, switchedOnByKit, during: autoplayState() };
+}
+
+async function restoreAutoplay(): Promise<{ restored: boolean; after: boolean | null }> {
+  const restored = await pressAutoplay(false);
+  return { restored, after: autoplayState() };
+}
+
 /** Decision D6 and the open risk in section 15: does `loop` alone keep a Short's page from advancing? */
-async function loopTest(holdMs: number): Promise<unknown> {
+async function loopTest(holdMs: number, autoplay: AutoplayForTest): Promise<unknown> {
   const video = mainVideo();
   const info = await rpc<Info>('page-info');
-  if (video === null) return { skipped: 'no-video' };
+  if (video === null) return { skipped: 'no-video', autoplay };
   const duration = video.duration;
   if (!Number.isFinite(duration) || duration < 5)
-    return { skipped: 'duration-unknown-or-too-short', autoplayToggle: info.autoplayToggle };
+    return { skipped: 'duration-unknown-or-too-short', autoplayToggle: info.autoplayToggle, autoplay };
   const status = await rpc<Info>('status');
-  if (status.adNow) return { skipped: 'ad-showing', autoplayToggle: info.autoplayToggle };
+  if (status.adNow) return { skipped: 'ad-showing', autoplayToggle: info.autoplayToggle, autoplay };
+  const since = status.now as number;
 
   const events: Record<string, number> = {};
   const watched = ['ended', 'seeking', 'seeked', 'pause', 'play', 'playing', 'loadstart', 'emptied'];
@@ -779,8 +841,13 @@ async function loopTest(holdMs: number): Promise<unknown> {
   // Stay on the page a little longer: an advance would come some seconds after the end.
   await sleep(holdMs);
   for (const type of watched) video.removeEventListener(type, listener);
+  const during = await rpc<Info>('status', { since }).catch(() => null);
   return {
     autoplayToggle: info.autoplayToggle,
+    autoplay,
+    /** The player's own states while the test ran. State 0 is "ended", the state an advance starts from. */
+    playerStates: during?.playerStates ?? null,
+    adDuringTest: during?.adSeen ?? null,
     playCall,
     reachedEnd,
     wrapped: wrapped && wrappedAtMs !== null,
@@ -801,14 +868,15 @@ async function loopTest(holdMs: number): Promise<unknown> {
  * YouTube moves on to is one nobody chose, so this runs only where there is no account to see it:
  * in the lab, and in a browser that is not signed in.
  */
-async function advanceControl(): Promise<unknown> {
+async function advanceControl(autoplay: AutoplayForTest): Promise<unknown> {
   const video = mainVideo();
   if (video === null || !Number.isFinite(video.duration) || video.duration < 5)
-    return { skipped: 'no-video' };
+    return { skipped: 'no-video', autoplay };
   const info = await rpc<Info>('page-info');
   // Never while an ad is on: moving to the end of the video would skip it.
   if ((await rpc<Info>('status')).adNow)
-    return { skipped: 'ad-showing', autoplayToggle: info.autoplayToggle };
+    return { skipped: 'ad-showing', autoplayToggle: info.autoplayToggle, autoplay };
+  const since = (await rpc<Info>('status')).now as number;
   const navStartsBefore = seen.navStarts;
   let ended = 0;
   const listener = (): void => {
@@ -819,13 +887,18 @@ async function advanceControl(): Promise<unknown> {
   video.currentTime = Math.max(0, video.duration - 2.5);
   if (video.paused) await video.play().catch(() => undefined);
   const started = performance.now();
-  const navigated = await until(() => seen.navStarts > navStartsBefore, 20_000, 100);
+  const navigated = await until(() => seen.navStarts > navStartsBefore, 30_000, 100);
   video.removeEventListener('ended', listener);
+  const during = await rpc<Info>('status', { since }).catch(() => null);
   return {
     autoplayToggle: info.autoplayToggle,
+    autoplay,
     endedEvents: ended,
     navigationStarted: navigated,
     afterMs: navigated ? Math.round(performance.now() - started) : null,
+    playerStates: during?.playerStates ?? null,
+    /** An advertisement after the video would hold the advance back: the control then says nothing. */
+    adDuringTest: during?.adSeen ?? null,
   };
 }
 
@@ -906,17 +979,29 @@ async function search(run: RunState): Promise<Outcome> {
   await sleep(1500);
   captureSearchDom(step, 'search-results', [
     ...found.shortIds,
+    ...found.rowShortIds,
     ...found.longIds,
     ...run.priv.shortIds,
     ...run.priv.longIds,
   ]);
+
+  // The home page's videos are used when it had any. Otherwise the run goes on with what the search found:
+  // the Shorts of its shelves, or, on a page without a shelf, the Shorts it lists as ordinary rows.
+  const fromHome = run.priv.shortIds.length > 0;
+  const fromRows = found.shortIds.length === 0 && found.rowShortIds.length > 0;
+  const searched = { shortIds: fromRows ? found.rowShortIds : found.shortIds, longIds: found.longIds };
+  const priv = fromHome ? run.priv : searched;
+  step.spikes.shortsTakenFrom = fromHome
+    ? 'home'
+    : fromRows
+      ? 'rows'
+      : searched.shortIds.length > 0
+        ? 'shelves'
+        : null;
   await save('search', step);
 
-  // The home page's videos are used when it had any. Otherwise the run goes on with what the search found.
-  const fromHome = run.priv.shortIds.length > 0;
-  const priv = fromHome ? run.priv : found;
-  if (!fromHome && found.shortIds.length > 0) await runBenchmark('search', run, found.shortIds);
-  const idsFrom = fromHome ? 'home' : found.shortIds.length > 0 ? 'search' : null;
+  if (!fromHome && searched.shortIds.length > 0) await runBenchmark('search', run, searched.shortIds);
+  const idsFrom = fromHome ? 'home' : searched.shortIds.length > 0 ? 'search' : null;
   const first = priv.shortIds[0];
   if (first === undefined) {
     await note('no Shorts were found on the home page or by the search, so the Shorts steps were left out');
@@ -927,6 +1012,13 @@ async function search(run: RunState): Promise<Outcome> {
   }
   return { next: 'watch-short', load: watchUrl(first, true), priv, idsFrom };
 }
+
+/**
+ * How long the looping test stays after the video has wrapped. With Autoplay on, an advance comes
+ * some seconds after the end (YouTube counts down first), so a signed-out run waits longer.
+ */
+const loopHoldMs = (run: RunState): number =>
+  run.mode === 'lab' ? 9000 : session === 'logged-out' ? 12_000 : 6000;
 
 const NO_SHORT = 'the pages before it named no Short to open';
 const NO_ORDINARY_VIDEO = 'the pages before it named no ordinary video to open';
@@ -968,11 +1060,17 @@ async function watchShort(run: RunState): Promise<Outcome> {
   await save('watch-short', data);
 
   const loop: StepResult = { fixtures: [], spikes: {} };
-  loop.spikes.loop = await loopTest(run.mode === 'lab' ? 9000 : 6000).catch((error: unknown) => ({
+  const autoplay = await autoplayForTest();
+  loop.spikes.loop = await loopTest(loopHoldMs(run), autoplay).catch((error: unknown) => ({
     error: describeError(error),
   }));
   await save('watch-short', loop);
-  return { next: 'inapp-long' };
+  return {
+    next: 'inapp-long',
+    // The recommendations next to this video are more ordinary videos for the steps that need one.
+    priv: withMoreVideos(run.priv, priv.longIds),
+    autoplaySwitchedOn: run.autoplaySwitchedOn || autoplay.switchedOnByKit,
+  };
 }
 
 /** Waits for an in-page navigation to finish, or notices that it never started. */
@@ -1194,21 +1292,34 @@ async function coldShort(run: RunState): Promise<Outcome> {
   await capturePlayer(step, 'watch-short-unmarked', 'page');
   step.spikes.navigationsNobodyAskedFor = seen.navStarts;
   await save('cold-short', step);
+  let switchedOn = run.autoplaySwitchedOn;
   // The loop test belongs to the first Short. If an ad or a slow start kept it from running there, it runs here.
   const first = (await loadReport()).spikes['watch-short'] as { loop?: { wrapped?: unknown } } | undefined;
   if (typeof first?.loop?.wrapped !== 'boolean') {
     const loop: StepResult = { fixtures: [], spikes: {} };
-    loop.spikes.loop = await loopTest(6000).catch((error: unknown) => ({ error: describeError(error) }));
+    const autoplay = await autoplayForTest();
+    switchedOn ||= autoplay.switchedOnByKit;
+    loop.spikes.loop = await loopTest(loopHoldMs(run), autoplay).catch((error: unknown) => ({
+      error: describeError(error),
+    }));
     await save('cold-short', loop);
   }
   if (run.mode === 'lab' || session === 'logged-out') {
     const control: StepResult = { fixtures: [], spikes: {} };
-    control.spikes.advanceWithoutLoop = await advanceControl().catch((error: unknown) => ({
+    const autoplay = await autoplayForTest();
+    switchedOn ||= autoplay.switchedOnByKit;
+    control.spikes.advanceWithoutLoop = await advanceControl(autoplay).catch((error: unknown) => ({
       error: describeError(error),
     }));
+    if (switchedOn) {
+      // Both tests are done: the switch goes back to where the kit found it.
+      const putBack = await restoreAutoplay();
+      control.spikes.autoplayPutBack = putBack;
+      switchedOn = !putBack.restored;
+    }
     await save('cold-short', control);
   }
-  return onward;
+  return { ...onward, autoplaySwitchedOn: switchedOn };
 }
 
 /**
@@ -1216,10 +1327,12 @@ async function coldShort(run: RunState): Promise<Outcome> {
  * to AD_HUNT_LIMIT more, because the ad signals (section 7.3) can only be read off a real ad.
  */
 async function coldLong(run: RunState): Promise<Outcome> {
-  const candidates = [run.priv.longIds[1] ?? run.priv.longIds[0], ...run.priv.longIds.slice(2)].filter(
-    (candidate): candidate is string => candidate !== undefined,
-  );
-  const id = candidates[run.adHunt];
+  // The first ordinary video is left to the in-page step, which may have had to use it.
+  const candidatesOf = (priv: RunState['priv']): string[] =>
+    [priv.longIds[1] ?? priv.longIds[0], ...priv.longIds.slice(2)].filter(
+      (candidate): candidate is string => candidate !== undefined,
+    );
+  const id = candidatesOf(run.priv)[run.adHunt];
   if (id === undefined)
     return run.adHunt === 0 ? { next: 'done', leftOut: NO_ORDINARY_VIDEO } : { next: 'done' };
   if (watchId() !== id) return reload(run, 'cold-long', watchUrl(id));
@@ -1232,31 +1345,43 @@ async function coldLong(run: RunState): Promise<Outcome> {
   await settle(0);
   await captureTimeline(step, 'cold-long', 0, first);
   await capturePlayer(step, 'watch-long', 'page', first);
+  let priv = run.priv;
   if (first) {
-    const priv = await capturePageData(step, 'watch-long', 'page', 6000);
+    const found = await capturePageData(step, 'watch-long', 'page', 6000);
     await sleep(1000);
     captureWatchDom(step, 'watch-long-cold-page', [
       ...run.priv.shortIds,
       ...run.priv.longIds,
-      ...priv.shortIds,
-      ...priv.longIds,
+      ...found.shortIds,
+      ...found.longIds,
     ]);
     step.spikes.loopOnLongForm = mainVideo()?.loop ?? null;
+    // The recommendations next to this video are further videos to look for an advertisement on.
+    priv = withMoreVideos(run.priv, found.longIds);
   }
   await save(key, step);
 
-  const adSeen = playback.adSeen || (step.spikes.timeline as Info | undefined)?.adSeen === true;
-  const another = candidates[run.adHunt + 1];
-  if (session === 'logged-out' && !adSeen && run.adHunt < AD_HUNT_LIMIT && another !== undefined) {
+  const ads = adSummary(await loadReport());
+  const another = candidatesOf(priv)[run.adHunt + 1];
+  // A script that stands where an ad field was is an ad blocker's: no further video would show an ad either.
+  const blocked = ads.adFieldsReplaced > 0;
+  if (
+    session === 'logged-out' &&
+    ads.withAd === 0 &&
+    !blocked &&
+    run.adHunt < AD_HUNT_LIMIT &&
+    another !== undefined
+  ) {
     return {
       next: 'cold-long',
       load: watchUrl(another),
       adHunt: run.adHunt + 1,
       attempts: { ...run.attempts, 'cold-long': 0 },
       restartClock: true,
+      priv,
     };
   }
-  return { next: 'done' };
+  return { next: 'done', priv };
 }
 
 const PHASE_FUNCTIONS: Record<
@@ -1275,12 +1400,12 @@ const PHASE_FUNCTIONS: Record<
   'cold-long': coldLong,
 };
 
-async function finish(): Promise<void> {
+async function finish(run: RunState): Promise<void> {
+  // A run that was cut short between the looping test and its control still puts the switch back.
+  if (run.autoplaySwitchedOn && autoplayState() === true) await restoreAutoplay().catch(() => undefined);
   // The private run state (real video ids) goes first. Only the sanitised report stays.
   await chrome.storage.local.remove(STORAGE.run);
-  await updateReport((report) => {
-    report.run.completed = true;
-  });
+  await updateReport(closeReport);
   // The background worker brings the kit's page to the front and closes this tab.
   await chrome.runtime.sendMessage({ type: 'run-finished' }).catch(() => undefined);
 }
@@ -1299,7 +1424,7 @@ export async function drive(initial: RunState): Promise<void> {
     await assertCurrent(run);
     const phase = run.phase;
     if (phase === 'done') {
-      await finish();
+      await finish(run);
       return;
     }
     let outcome: Outcome;
@@ -1325,6 +1450,7 @@ export async function drive(initial: RunState): Promise<void> {
       attempts: outcome.attempts ?? run.attempts,
       idsFrom: outcome.idsFrom === undefined ? run.idsFrom : outcome.idsFrom,
       adHunt: outcome.adHunt ?? run.adHunt,
+      autoplaySwitchedOn: outcome.autoplaySwitchedOn ?? run.autoplaySwitchedOn,
     };
     await saveRun(run);
     if (outcome.leftOut !== undefined) await note(`${phase}: left out, ${outcome.leftOut}`);

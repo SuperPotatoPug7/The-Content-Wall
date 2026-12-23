@@ -56,6 +56,18 @@ export interface MockOptions {
    * a network it takes for a robot. Navigation inside the app keeps working.
    */
   watchRedirect?: boolean;
+  /**
+   * `shelves`: the results hold three Shorts shelves. `rows`: no shelf at all; eighteen Shorts are
+   * listed as ordinary rows, with two ordinary videos (seen on live YouTube on 2026-12-23, signed out).
+   */
+  search?: 'shelves' | 'rows';
+  /** Where the player's Autoplay switch stands when the browser first opens a video. */
+  autoplay?: 'on' | 'off';
+  /**
+   * The browser blocks ads the way the common blockers do: no ad plays, and a script has put itself
+   * in the place of the three ad fields of every page's player data.
+   */
+  adBlock?: boolean;
 }
 
 /** The "other site" of `watchRedirect`. It resolves to this server too, so nothing leaves the machine. */
@@ -85,6 +97,11 @@ function playerResponse(n: number): Obj {
     vertical: isShort(n),
     ads: hasAd(n),
   });
+}
+
+function withoutAdFields(player: Obj): Obj {
+  const { adPlacements: _placements, playerAds: _ads, adSlots: _slots, ...rest } = player;
+  return rest;
 }
 
 function ytcfg(options: MockOptions): Obj {
@@ -171,7 +188,14 @@ function emptyHome(): string {
     </div></ytd-rich-section-renderer></div></ytd-rich-grid-renderer></div></ytd-two-column-browse-results-renderer></ytd-browse>`;
 }
 
-const SEARCH = { shelves: [5, 5, 5], videos: [60, 62, 63, 64, 65, 66], shortRows: [55, 56, 57] };
+const SEARCH_WITH_SHELVES = { shelves: [5, 5, 5], videos: [60, 62, 63, 64, 65, 66], shortRows: [55, 56, 57] };
+const SEARCH_ROWS_ONLY = {
+  shelves: [] as number[],
+  videos: [60, 62],
+  shortRows: Array.from({ length: 18 }, (_, i) => i + 1),
+};
+const searchOf = (options: MockOptions): typeof SEARCH_WITH_SHELVES =>
+  options.search === 'rows' ? SEARCH_ROWS_ONLY : SEARCH_WITH_SHELVES;
 
 function searchRow(n: number, short: boolean): string {
   const id = rawId(n);
@@ -200,18 +224,20 @@ function searchShelf(first: number, count: number): string {
 }
 
 /** The results list, in the same order as `rawSearchData`. */
-function searchPage(): string {
-  const videos = [...SEARCH.videos];
-  const shortRows = [...SEARCH.shortRows];
+function searchPage(options: MockOptions): string {
+  const search = searchOf(options);
+  const videos = [...search.videos];
+  const shortRows = [...search.shortRows];
   const parts: string[] = [];
   let short = 1;
-  for (const count of SEARCH.shelves) {
+  for (const count of search.shelves) {
     for (const n of videos.splice(0, 2)) parts.push(searchRow(n, false));
     parts.push(searchShelf(short, count));
     short += count;
     const row = shortRows.shift();
     if (row !== undefined) parts.push(searchRow(row, true));
   }
+  for (const n of shortRows) parts.push(searchRow(n, true));
   for (const n of videos) parts.push(searchRow(n, false));
   return `<ytd-search role="main"><ytd-two-column-search-results-renderer><div id="primary">
     <ytd-section-list-renderer><div id="contents"><ytd-item-section-renderer><div id="contents">${parts.join('\n')}</div></ytd-item-section-renderer></div></ytd-section-list-renderer>
@@ -299,7 +325,7 @@ function sidebar(): string {
   </div></ytd-watch-next-secondary-results-renderer>`;
 }
 
-function watchPage(n: number, withAd: boolean): string {
+function watchPage(n: number, withAd: boolean, options: MockOptions): string {
   const id = rawId(n);
   const clip = withAd ? 'ad' : isShort(n) ? 'short' : 'long';
   return `<ytd-watch-flexy role="main" video-id="${id}" flexy><div id="columns">
@@ -307,7 +333,7 @@ function watchPage(n: number, withAd: boolean): string {
       <div id="movie_player" class="html5-video-player ytp-large-width-mode${withAd ? ' ad-showing ad-interrupting' : ''}" aria-label="${CANARY} video player">
         <div class="html5-video-container"><video class="video-stream html5-main-video" src="/media/${clip}.webm" muted playsinline data-title="${CANARY} video title"></video></div>
         <div class="ytp-ad-module">${withAd ? `<div class="ytp-ad-player-overlay-layout"><span>${CANARY} advertiser</span></div>` : ''}</div>
-        <div class="ytp-chrome-bottom"><div class="ytp-right-controls"><div class="ytp-autonav-toggle-button" aria-checked="true"></div></div></div>
+        <div class="ytp-chrome-bottom"><div class="ytp-right-controls"><button class="ytp-button" aria-label="${CANARY} Autoplay"><div class="ytp-autonav-toggle-button-container"><div class="ytp-autonav-toggle-button" aria-checked="${options.autoplay === 'off' ? 'false' : 'true'}"></div></div></button></div></div>
       </div></div></div>
       <div id="below"><h1><yt-formatted-string title="${CANARY} video title">${CANARY} video title</yt-formatted-string></h1>
         <a href="/${PLANTED.handle}">${CANARY} Channel</a><div id="description">${CANARY} description with ${PLANTED.email}</div></div>
@@ -400,8 +426,8 @@ function pageFor(pathAndQuery: string, options: MockOptions, fullLoad: boolean):
     return {
       kind: 'search',
       url: `${url.pathname}${url.search}`,
-      html: searchPage(),
-      data: rawSearchData(SEARCH),
+      html: searchPage(options),
+      data: rawSearchData(searchOf(options)),
     };
   if (url.pathname === '/feed/subscriptions')
     return {
@@ -414,13 +440,14 @@ function pageFor(pathAndQuery: string, options: MockOptions, fullLoad: boolean):
     const id = url.searchParams.get('v') ?? '';
     const n = numberOf(id);
     if (Number.isNaN(n)) return undefined;
-    const ad = fullLoad && hasAd(n);
+    const ad = fullLoad && hasAd(n) && options.adBlock !== true;
     return {
       kind: 'watch',
       url: `/watch?v=${id}`,
-      html: watchPage(n, ad),
+      html: watchPage(n, ad, options),
       data: rawWatchNextData(),
-      player: playerResponse(n),
+      // Inside the app a blocker cuts the ad fields out of the answer before the page reads it.
+      player: options.adBlock === true && !fullLoad ? withoutAdFields(playerResponse(n)) : playerResponse(n),
       videoId: id,
       seconds: isShort(n) ? SHORT_SECONDS : LONG_SECONDS,
       clip: isShort(n) ? 'short' : 'long',
@@ -440,6 +467,11 @@ function documentFor(page: PageData, options: MockOptions, requestUrl: string): 
     );
     head.push(`<meta name="mock-requested-url" content="${escapeHtml(requestUrl)}">`);
     head.push(`<script>var ytInitialPlayerResponse = ${inlineJson(page.player)};</script>`);
+    // What a blocker's script leaves behind: each ad field is now read through a function that says "nothing".
+    if (options.adBlock === true)
+      head.push(
+        `<script>for (const field of ['adPlacements', 'playerAds', 'adSlots']) Object.defineProperty(ytInitialPlayerResponse, field, { configurable: true, get() { return undefined; }, set() {} });</script>`,
+      );
   }
   head.push(`<script>var ytInitialData = ${inlineJson(page.data)};</script>`);
   head.push(

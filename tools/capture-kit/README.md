@@ -38,7 +38,8 @@ when it is stopped, and when its tab is closed. They are never written to the re
 
 ## What a run does
 
-One run takes two to five minutes in a tab that stays in front. The kit opens that tab itself and
+One run takes two to five minutes in a tab that stays in front, and a few minutes more when ads
+play: the kit waits up to 100 seconds for an ad to end, because it never skips one. The kit opens that tab itself and
 mutes it. When the run is over, or is stopped, it closes the tab again, so that nothing goes on
 playing there, and brings its own page to the front.
 
@@ -52,29 +53,42 @@ playing there, and brings its own page to the front.
 3. Only if the home page showed no Shorts: makes one search, for the word "cooking", and takes the
    Shorts and videos for the rest of the run from the results. A browser that has never watched
    anything gets a home page without a feed, so a fresh signed-out profile always takes this step.
-   The search is kept in the search history like any other. (The lab build always makes it.)
+   The Shorts come from the Shorts shelves of the results, or, when the results have no shelf, from
+   the Shorts that are listed among them as ordinary rows. The search is kept in the search history
+   like any other. (The lab build always makes it.)
 4. Opens one Short as an ordinary watch page. Checks that the `cw_src` marker can be removed from
    the address without upsetting YouTube. Switches looping on and jumps to the last seconds once,
-   to see whether the page moves on to another video.
+   to see whether the page moves on to another video. That question is about Autoplay being on,
+   which is YouTube's default. Signed out, the kit switches Autoplay on for this test if it finds
+   it off, and off again after step 7. Signed in, it leaves the switch alone and reports where it
+   stood.
 5. Clicks one recommended video, goes back, opens a second Short and returns to the home page, all
    without leaving the page, to see what YouTube announces during such navigations and when.
 6. Opens a third Short and one ordinary video as full page loads, to time when the page says what
    a video is against when it starts playing. If an ad plays, the kit watches what the player
-   reports and waits. It never skips or clicks an ad.
+   reports and waits for the video to take over. It never skips or clicks an ad.
 7. Signed out only: lets that third Short play to its end once without looping, to see whether
    YouTube then moves on to another video by itself. If it does, that video is on screen for a
    moment. A signed-in run leaves this out, because the video would be one that nobody chose.
-8. Signed out only: if no ad has played by then, opens up to three more ordinary videos, one after
-   the other, and stops at the first ad. The ad signals can only be read off a real ad.
+8. Signed out only: if no ad has played by then, opens up to five more ordinary videos, one after
+   the other, and stops at the first ad. The ad signals can only be read off a real ad. The videos
+   come from the search results and from the recommendations next to the videos already opened.
 
-Up to three Shorts and two ordinary videos (five in a signed-out run that sees no ad) play for a
+Up to three Shorts and two ordinary videos (seven in a signed-out run that sees no ad) play for a
 few seconds each. They appear in the watch history of the profile like anything else opened in it.
-The kit never signs in or out, never changes a YouTube setting, and never likes, subscribes,
-comments or shares.
+The kit never signs in or out, and never likes, subscribes, comments or shares. It changes no
+YouTube setting, with the one exception named in step 4, which applies only where nobody is signed
+in.
+
+**A browser that blocks ads cannot make the ad check.** That covers an extension, a browser with a
+built-in blocker, and an app that filters every browser on the computer. A blocker leaves a mark in
+the page data: the fields that announce an ad are still named but hold nothing, or a script stands
+in their place. The kit counts both, stops opening further videos once a script is found there, and
+says under "Notes" that no ad played and why. The rest of the run is not affected.
 
 If a page of the run leads away from YouTube, to a sign-in, consent or "unusual traffic" page of
 another site, the kit does not touch that page. It gives that step up, says so in the report, and
-goes on with the next one. A step that does not finish within three minutes is given up the same
+goes on with the next one. A step that does not finish within four minutes is given up the same
 way.
 
 ## Running it
@@ -98,7 +112,8 @@ for a throwaway browser profile.
 
 For a signed-out run, use a browser profile that is not signed in to Google: a new Chrome profile
 ("Add" in the profile menu, then continue without an account) is the simplest. The kit has to be
-loaded into that profile too.
+loaded into that profile too. Nothing in that profile may block ads while the run is on, or the run
+cannot make the ad check (see above).
 
 A signed-in run needs the owner's agreement first (`CLAUDE.md` section 4). Signed-out runs come
 first, because most of what the plan needs exists signed out.
@@ -122,17 +137,19 @@ npm run kit:selftest
 runs the whole kit in headless Chromium against a local stand-in for YouTube
 (`selftest/mock-youtube.ts`). The stand-in's pages are filled with planted "private" values. The
 test passes only if the run completes, finds what the stand-in holds, and the report contains none
-of the planted values. It makes five runs: the lab build signed out in a browser without history
+of the planted values. It makes seven runs: the lab build signed out in a browser without history
 (an empty home page, so the run searches), followed by the redirect-rule probe; the owner build
 signed in, with Shorts on the home page; the owner build signed out, with Shorts on the home page;
 the owner build on a network whose watch pages are redirected to another site, where the run has
-to give steps up and carry on; and a run that is ended with the "Stop" button. Every run also has
-to keep its tab muted and close it at the end.
+to give steps up and carry on; a run that is ended with the "Stop" button; a signed-out run whose
+search results list their Shorts as ordinary rows only, in a browser whose Autoplay is off; and a
+signed-out run in a browser that blocks ads. Every run also has to keep its tab muted and close it
+at the end.
 
 The owner build is driven the way the owner drives it. The test waits for the kit to open its own
 page, presses "Start capture", reads the status once the page has come back to the front, presses
 "Download report", and checks the downloaded file. `npm run kit:selftest -- --only redirected`
-makes one of the five runs alone.
+makes one of the seven runs alone.
 
 ```
 npm run kit:live -- --owner

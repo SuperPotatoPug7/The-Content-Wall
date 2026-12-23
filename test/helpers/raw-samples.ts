@@ -386,6 +386,8 @@ export function rawSearchData(options: SearchOptions = {}): Record<string, unkno
     const row = shortRows.shift();
     if (row !== undefined) contents.push({ videoRenderer: rawVideoRenderer(row, 'reel') });
   }
+  // A page without a shelf lists its Shorts as rows only (seen live 2026-12-23, signed out).
+  for (const n of shortRows) contents.push({ videoRenderer: rawVideoRenderer(n, 'reel') });
   for (const n of videos) contents.push({ videoRenderer: rawVideoRenderer(n) });
   return {
     responseContext: rawResponseContext(),

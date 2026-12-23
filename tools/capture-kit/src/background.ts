@@ -17,7 +17,7 @@ import {
   type KitReport,
   type RunState,
 } from './protocol.ts';
-import { emptyReport } from './report.ts';
+import { closeReport, emptyReport } from './report.ts';
 import { urlShape } from './urlshape.ts';
 
 const RULESET = 'shorts';
@@ -48,6 +48,7 @@ async function startRun(
     epoch: 0,
     idsFrom: null,
     adHunt: 0,
+    autoplaySwitchedOn: false,
     expectInApp: false,
     startedAt: Date.now(),
     bench: request.bench ?? (request.mode === 'lab' ? LAB_BENCH : OWNER_BENCH),
@@ -96,9 +97,7 @@ async function closeRunTab(tabId: number | null | undefined): Promise<void> {
 async function endRun(tabId: number | null): Promise<void> {
   await chrome.storage.local.remove(STORAGE.run);
   await chrome.alarms.clear(WATCHDOG);
-  await editReport((report) => {
-    report.run.completed = true;
-  });
+  await editReport(closeReport);
   await openPanel();
   await closeRunTab(tabId);
 }

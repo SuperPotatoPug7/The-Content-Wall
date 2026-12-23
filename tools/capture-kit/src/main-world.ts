@@ -29,6 +29,7 @@ import {
   jsonLength,
   keyTree,
   longIdsIn,
+  rowShortIdsIn,
   safeKeys,
   shortIdsIn,
 } from './shape.ts';
@@ -337,6 +338,7 @@ async function initialData(args: Obj): Promise<unknown> {
     : await waitForGlobal('ytInitialData', Number(args.waitMs ?? 0));
   if (!isObj(raw)) return { present: false };
   const shortIds = shortIdsIn(raw);
+  const rowShortIds = rowShortIdsIn(raw);
   const longIds = longIdsIn(raw);
   const seen = new RawStrings();
   seen.addDocument(raw);
@@ -346,9 +348,9 @@ async function initialData(args: Obj): Promise<unknown> {
   };
   return {
     present: true,
-    export: guardedParts(exported, seen, [...shortIds, ...longIds]),
+    export: guardedParts(exported, seen, [...shortIds, ...rowShortIds, ...longIds]),
     // PRIVATE: needed to navigate and to benchmark. Never written to the report.
-    private: { shortIds, longIds },
+    private: { shortIds, rowShortIds, longIds },
   };
 }
 
@@ -427,7 +429,12 @@ function describeNav(nav: NavRecord): unknown {
     type: nav.type,
     t: nav.t,
     hasPlayer: nav.hasPlayer,
-    ...guardedParts(exported, seen, [...ids, ...shortIdsIn(data), ...longIdsIn(data)]),
+    ...guardedParts(exported, seen, [
+      ...ids,
+      ...shortIdsIn(data),
+      ...rowShortIdsIn(data),
+      ...longIdsIn(data),
+    ]),
   };
 }
 
@@ -591,6 +598,12 @@ function status(args: Obj): unknown {
     content.lengthSeconds !== null &&
     Number.isFinite(video.duration) &&
     Math.abs(video.duration - content.lengthSeconds) <= 1.5;
+  // The player's own states since then (YouTube's numbers: 0 ended, 1 playing, 2 paused, 3 buffering).
+  const playerStates: Record<string, number> = {};
+  for (const record of recent) {
+    if (record.state === null) continue;
+    playerStates[String(record.state)] = (playerStates[String(record.state)] ?? 0) + 1;
+  }
   return {
     now: now(),
     navStarts: count('yt-navigate-start'),
@@ -599,6 +612,8 @@ function status(args: Obj): unknown {
     playingWithoutAd: recent.some(withoutAd),
     contentPlaying: recent.some(withoutAd) && !adNow && video !== null && !video.paused && lengthMatches,
     adNow,
+    adSeen: adNow || recent.some((record) => record.ad || record.adInt),
+    playerStates,
     contentKnown: content.id !== null,
     videoPresent: video !== null,
   };

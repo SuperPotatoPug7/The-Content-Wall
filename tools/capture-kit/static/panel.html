@@ -109,7 +109,8 @@
       <li>
         It opens a new tab and loads the YouTube home page, the Subscriptions page, up to three Shorts (each
         as an ordinary watch page) and two ordinary videos. Each plays for a few seconds. They appear in the
-        watch history like anything else opened in this browser. A run takes two to five minutes.
+        watch history like anything else opened in this browser. A run takes two to five minutes, and a few
+        minutes more when ads play, because the kit waits for an ad to end.
       </li>
       <li>
         The tab is muted. When the run is over, or you press "Stop", the kit closes the tab, so that nothing
@@ -133,11 +134,17 @@
       <li>
         In a browser that is not signed in, it also lets one Short play to its end without looping, to see
         whether YouTube then moves on to another video by itself, and, if no ad has played by the end, it
-        opens up to three more ordinary videos and stops at the first ad.
+        opens up to five more ordinary videos and stops at the first ad.
       </li>
       <li>
-        It never signs in or out, never changes a YouTube setting, never likes, subscribes, comments or
-        shares, and never skips or clicks an ad.
+        The run in a browser that is not signed in is the one that has to see an ad. If something blocks ads
+        there (an extension, a browser with a built-in blocker, or an app on the computer), the run still
+        finishes, but it cannot make that check, and says so under "Notes".
+      </li>
+      <li>
+        It never signs in or out, never likes, subscribes, comments or shares, and never skips or clicks an
+        ad. It changes no YouTube setting, with one exception in a browser that is not signed in: if Autoplay
+        is switched off there, it switches it on for the looping test and off again afterwards.
       </li>
       <li>
         If a page leads away from YouTube, for example to a sign-in or "unusual traffic" page, the kit does
