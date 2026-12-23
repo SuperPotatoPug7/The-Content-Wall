@@ -2,24 +2,43 @@
  * Self-test of the capture kit: the whole run, in a real browser, against the mock YouTube.
  *
  *   npm run kit:selftest
+ *   npm run kit:selftest -- --only redirected     # one run, while working on it
  *
  * The mock's pages are full of planted "private" values. The test passes only if the kit's run
  * completes, finds what the mock holds, and the report contains none of the planted values.
  *
- * Three runs: the lab build signed out in a browser without history (empty home page, so the run
- * searches; then the redirect-rule probe), the owner build signed in (a home page with Shorts), and
- * the owner build on a network whose watch pages are redirected to another site.
+ * Four runs: the lab build signed out in a browser without history (empty home page, so the run
+ * searches; then the redirect-rule probe), the owner build signed in (a home page with Shorts), the
+ * owner build signed out, and the owner build on a network whose watch pages are redirected to
+ * another site.
+ *
+ * The owner build is driven the way the owner drives it: the run starts with the "Start capture"
+ * button on the kit's page, and the report is the file that "Download report" hands out.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { buildCaptureKit } from '../../../scripts/build-capture-kit.ts';
 import { PLANTED, rawId } from '../../../test/helpers/raw-samples.ts';
 import { checkFixtureText } from '../../sanitizer/check.ts';
 import { serializeFixture } from '../../sanitizer/fixture.ts';
-import { launchKit, probeUrl, runKit, setRules, type ProbeResult } from '../lab/session.ts';
+import {
+  downloadReport,
+  kitPageState,
+  launchKit,
+  probeUrl,
+  runKit,
+  sameReport,
+  setRules,
+  type KitSession,
+  type ProbeResult,
+} from '../lab/session.ts';
 import { guardExport } from '../src/guard.ts';
 import { PHASES, type KitReport, type RunMode } from '../src/protocol.ts';
 import { OFFSITE_HOST, startMock } from './mock-youtube.ts';
+
+/** `--only <part of a run's name>` makes that run alone. */
+const only = parseArgs({ options: { only: { type: 'string' } } }).values.only;
 
 const failures: string[] = [];
 const check = (scenario: string, name: string, ok: boolean, detail = ''): void => {
@@ -395,6 +414,35 @@ function checkProbe(
     );
 }
 
+/** The owner's way through the kit's page after a run: read the status, download the report. */
+async function checkKitPage(scenario: Scenario, session: KitSession, report: KitReport): Promise<void> {
+  const name = scenario.name;
+  const page = await kitPageState(session);
+  check(
+    name,
+    'the kit page says the report passed its final check',
+    page.headline === 'Finished. The report passed its final check.',
+    page.headline.slice(0, 80),
+  );
+  check(name, 'the kit page came to the front when the run ended', page.kitPageInFront);
+  check(name, 'the download button is on', !page.downloadDisabled);
+  if (page.downloadDisabled) return;
+  const file = await downloadReport(session).catch((error: unknown) => String(error).slice(0, 120));
+  if (typeof file === 'string') {
+    check(name, 'the report downloads', false, file);
+    return;
+  }
+  check(
+    name,
+    'the downloaded file is named after the session and the date',
+    file.name === `content-wall-capture-${scenario.session}-${report.run.captureDate}.json`,
+    file.name,
+  );
+  check(name, 'the downloaded file is the report', sameReport(file.text, report));
+  const leaks = leaksIn(file.text);
+  check(name, 'no planted value in the downloaded file', leaks.length === 0, leaks.join(', '));
+}
+
 async function run(scenario: Scenario, extensionDir: string): Promise<void> {
   const name = scenario.name;
   const mode = scenario.mode;
@@ -406,8 +454,13 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
   });
   const session = await launchKit({ extensionDir, args: mock.browserArgs, ignoreHTTPSErrors: true });
   try {
+    check(name, 'the kit opened its page by itself when it was loaded', session.openedByItself);
     console.log(`${name}: running the kit`);
-    const result = await runKit(session, mode, { log: console.log, timeoutMs: 300_000 });
+    const result = await runKit(session, mode, {
+      log: console.log,
+      timeoutMs: 300_000,
+      pressStart: mode === 'owner',
+    });
     console.log(`${name}: ${result.timedOut ? 'timed out' : 'finished'} after ${result.seconds}s`);
     if (process.env.KIT_SELFTEST_OUT !== undefined && result.report !== undefined) {
       // The mock's data is made up, so this report is safe to keep around while debugging.
@@ -420,6 +473,8 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
     check(name, 'the run ended in time', !result.timedOut);
     check(name, 'the private run state was deleted', !result.runStateLeft);
     checkReport(scenario, result.report);
+    check(name, 'the build decides the mode of the run', result.report?.run.mode === mode);
+    if (mode === 'owner' && result.report !== undefined) await checkKitPage(scenario, session, result.report);
     // The "other site" of a redirected watch page is this mock as well.
     const allowed = [
       'https://www.youtube.com',
@@ -502,8 +557,7 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
   }
 }
 
-const built = await buildCaptureKit();
-await run(
+const SCENARIOS: readonly Scenario[] = [
   {
     name: 'signed out with no history, lab build',
     mode: 'lab',
@@ -513,9 +567,6 @@ await run(
     watchRedirect: false,
     routing: true,
   },
-  built.lab,
-);
-await run(
   {
     name: 'signed in, owner build',
     mode: 'owner',
@@ -525,9 +576,6 @@ await run(
     watchRedirect: false,
     routing: false,
   },
-  built.owner,
-);
-await run(
   {
     name: 'signed out with a feed, owner build',
     mode: 'owner',
@@ -537,9 +585,6 @@ await run(
     watchRedirect: false,
     routing: false,
   },
-  built.owner,
-);
-await run(
   {
     name: 'watch pages redirected to another site, owner build',
     mode: 'owner',
@@ -549,12 +594,25 @@ await run(
     watchRedirect: true,
     routing: false,
   },
-  built.owner,
-);
+];
+
+const chosen = SCENARIOS.filter((scenario) => only === undefined || scenario.name.includes(only));
+if (chosen.length === 0) {
+  console.error(
+    `--only matches no run. The runs are:\n${SCENARIOS.map(({ name }) => `  ${name}`).join('\n')}`,
+  );
+  process.exit(2);
+}
+const built = await buildCaptureKit();
+for (const scenario of chosen) await run(scenario, scenario.mode === 'lab' ? built.lab : built.owner);
 
 if (failures.length > 0) {
   console.error(`\nCapture kit self-test FAILED: ${failures.length} problem(s)`);
   for (const failure of failures) console.error(`  - ${failure}`);
   process.exit(1);
 }
-console.log('\nCapture kit self-test passed.');
+console.log(
+  chosen.length === SCENARIOS.length
+    ? '\nCapture kit self-test passed.'
+    : `\nPassed, but only ${chosen.length} of the ${SCENARIOS.length} runs were made.`,
+);

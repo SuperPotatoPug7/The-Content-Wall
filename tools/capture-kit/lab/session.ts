@@ -4,7 +4,7 @@
  *
  * Everything returned from here is a shape: counts, flags, timings, and URLs reduced by `urlShape`.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
@@ -23,6 +23,8 @@ export interface KitSession {
   extensionId: string;
   /** The kit's own page, kept open: it can read the kit's storage and talk to its background worker. */
   panel: Page;
+  /** The kit opened that page itself when it was loaded, as it does for the owner. */
+  openedByItself: boolean;
   /** Origins of the requests made by any page, except images. */
   origins: Set<string>;
   close: () => Promise<void>;
@@ -67,12 +69,21 @@ export async function launchKit(options: LaunchOptions): Promise<KitSession> {
   const worker =
     context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker', { timeout: 20_000 }));
   const extensionId = new URL(worker.url()).host;
-  const panel = await context.newPage();
-  await panel.goto(`chrome-extension://${extensionId}/panel.html`);
+  // The kit opens its page when it is loaded. That page is the one to use: a second one, opened from
+  // here first, would only keep the kit from opening its own.
+  const panelUrl = `chrome-extension://${extensionId}/panel.html`;
+  const ownPage = (): Page | undefined => context.pages().find((page) => page.url().startsWith(panelUrl));
+  for (let waited = 0; waited < 10_000 && ownPage() === undefined; waited += 200)
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  const openedByItself = ownPage() !== undefined;
+  const panel = ownPage() ?? (await context.newPage());
+  if (openedByItself) await panel.waitForLoadState('load');
+  else await panel.goto(panelUrl);
   return {
     context,
     extensionId,
     panel,
+    openedByItself,
     origins,
     close: async () => {
       await context.close().catch(() => undefined);
@@ -100,20 +111,32 @@ export interface RunResult {
   seconds: number;
 }
 
-/** Starts a run from the kit's page and waits for it to end. */
+/** How long a report without its run state may stay open before the run counts as stopped early. */
+const STOPPED_EARLY_MS = 3000;
+
+/**
+ * Starts a run from the kit's page and waits for it to end. With `pressStart` the run is started the
+ * way the owner starts it, with the "Start capture" button, and the build decides the mode.
+ */
 export async function runKit(
   session: KitSession,
   mode: RunMode,
-  options: { skip?: Phase[]; timeoutMs?: number; log?: (line: string) => void } = {},
+  options: { skip?: Phase[]; timeoutMs?: number; log?: (line: string) => void; pressStart?: boolean } = {},
 ): Promise<RunResult> {
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? 300_000;
-  await session.panel.evaluate((message) => chrome.runtime.sendMessage(message), {
-    type: 'start-run',
-    mode,
-    skip: options.skip ?? [],
-  });
+  if (options.pressStart) await session.panel.click('#start');
+  else
+    await session.panel.evaluate((message) => chrome.runtime.sendMessage(message), {
+      type: 'start-run',
+      mode,
+      skip: options.skip ?? [],
+    });
   let lastPhase = '';
+  // The kit ends a run in two steps: it deletes its private run state, then marks the report as
+  // completed. A look between the two sees a report that is still open. Such a report counts as a
+  // run that stopped early only once it has stayed open for a while.
+  let openSince: number | null = null;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const stored = await readStorage(session);
@@ -122,10 +145,12 @@ export async function runKit(
       options.log?.(`  ${String(Math.round((Date.now() - started) / 1000)).padStart(3)}s  ${phase}`);
       lastPhase = phase;
     }
-    const finished =
-      stored.run === undefined &&
-      stored.report !== undefined &&
-      (stored.report.run.completed || Date.now() - started > 5000);
+    const over = stored.run === undefined && stored.report !== undefined;
+    const completed = over && stored.report?.run.completed === true;
+    openSince = over && !completed ? (openSince ?? Date.now()) : null;
+    const stoppedEarly =
+      openSince !== null && Date.now() - openSince >= STOPPED_EARLY_MS && Date.now() - started > 5000;
+    const finished = completed || stoppedEarly;
     const timedOut = Date.now() - started > timeoutMs;
     if (finished || timedOut) {
       return {
@@ -135,6 +160,65 @@ export async function runKit(
         seconds: Math.round((Date.now() - started) / 1000),
       };
     }
+  }
+}
+
+export interface KitPageState {
+  /** The first line of the kit page's status box. */
+  headline: string;
+  downloadDisabled: boolean;
+  /** The kit's page is the tab in front. During a run it is the run's own tab. */
+  kitPageInFront: boolean;
+}
+
+/** What the owner sees on the kit's page once a run is over. Waits a moment for the page to catch up. */
+export async function kitPageState(session: KitSession): Promise<KitPageState> {
+  const read = async (): Promise<KitPageState> => ({
+    headline: (await session.panel.textContent('#status strong')) ?? '',
+    downloadDisabled: await session.panel.isDisabled('#download'),
+    kitPageInFront: await session.panel.evaluate(async () => {
+      const own = (await chrome.tabs.getCurrent())?.id;
+      const front = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id;
+      return own !== undefined && own === front;
+    }),
+  });
+  let state = await read();
+  for (let waited = 0; waited < 5000 && !(state.kitPageInFront && state.headline.startsWith('Finished'));) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    waited += 250;
+    state = await read();
+  }
+  return state;
+}
+
+/** Presses "Download report" on the kit's page and returns the file the owner would get. */
+export async function downloadReport(session: KitSession): Promise<{ name: string; text: string }> {
+  const [download] = await Promise.all([
+    session.panel.waitForEvent('download', { timeout: 15_000 }),
+    session.panel.click('#download'),
+  ]);
+  return { name: download.suggestedFilename(), text: readFileSync(await download.path(), 'utf8') };
+}
+
+/** Objects with their keys in order, so that two copies of a report compare equal whatever their key order. */
+const canonical = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(canonical)
+    : typeof value === 'object' && value !== null
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, child]) => [key, canonical(child)]),
+        )
+      : value;
+
+/** The downloaded file holds exactly the report the kit stored. */
+export function sameReport(fileText: string, report: KitReport | undefined): boolean {
+  if (report === undefined) return false;
+  try {
+    return JSON.stringify(canonical(JSON.parse(fileText))) === JSON.stringify(canonical(report));
+  } catch {
+    return false;
   }
 }
 

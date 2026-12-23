@@ -6,6 +6,8 @@
  *   npm run kit:live -- --no-kit     # routing probe only
  *   npm run kit:live -- --no-routing --skip cold-short,cold-long
  *   npm run kit:live -- --no-routing --locale de-DE     # YouTube's interface in another language
+ *   npm run kit:live -- --owner      # the owner's run, rehearsed: owner build, "Start capture",
+ *                                    # and the report as "Download report" hands it out
  *
  * Output goes to .captures/live/ (ignored by git): `report.json` is the kit's sanitised report,
  * `lab.json` holds the probe results and a tally of failed requests by kind of host. Nothing else
@@ -22,7 +24,17 @@ import { serializeFixture } from '../../sanitizer/fixture.ts';
 import { guardExport } from '../src/guard.ts';
 import { PHASES, SEARCH_PATH, type Phase } from '../src/protocol.ts';
 import { urlShape } from '../src/urlshape.ts';
-import { launchKit, probeUrl, runKit, setRules, type KitSession, type ProbeResult } from './session.ts';
+import {
+  downloadReport,
+  kitPageState,
+  launchKit,
+  probeUrl,
+  runKit,
+  sameReport,
+  setRules,
+  type KitSession,
+  type ProbeResult,
+} from './session.ts';
 
 const { values } = parseArgs({
   options: {
@@ -32,8 +44,14 @@ const { values } = parseArgs({
     out: { type: 'string' },
     'ignore-https-errors': { type: 'boolean', default: false },
     locale: { type: 'string' },
+    owner: { type: 'boolean', default: false },
   },
 });
+const owner = values.owner;
+if (owner && values.skip !== '') {
+  console.error('--owner runs the whole run, as the owner does. It cannot be combined with --skip.');
+  process.exit(2);
+}
 if (values.locale !== undefined && !/^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(values.locale)) {
   console.error('--locale takes a language tag such as de-DE');
   process.exit(2);
@@ -142,7 +160,7 @@ async function findShortId(session: KitSession): Promise<FoundShort> {
 const lab: Record<string, unknown> = { date: new Date().toISOString().slice(0, 10) };
 const built = await buildCaptureKit();
 const session = await launchKit({
-  extensionDir: built.lab,
+  extensionDir: owner ? built.owner : built.lab,
   ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}),
   ignoreHTTPSErrors: values['ignore-https-errors'],
   ...(values.locale ? { locale: values.locale } : {}),
@@ -155,10 +173,30 @@ try {
     const skip = values.skip
       .split(',')
       .filter((name): name is Phase => (PHASES as readonly string[]).includes(name));
-    console.log('Running the kit on live YouTube (signed out, lab build)');
-    const result = await runKit(session, 'lab', { skip, log: console.log, timeoutMs: 600_000 });
+    console.log(`Running the kit on live YouTube (signed out, ${owner ? 'owner' : 'lab'} build)`);
+    const result = await runKit(session, owner ? 'owner' : 'lab', {
+      skip,
+      log: console.log,
+      timeoutMs: 600_000,
+      pressStart: owner,
+    });
     console.log(`${result.timedOut ? 'Timed out' : 'Finished'} after ${result.seconds}s`);
     lab.run = { seconds: result.seconds, timedOut: result.timedOut, runStateLeft: result.runStateLeft };
+    if (owner) {
+      // What the owner sees and gets: the status on the kit's page, and the downloaded file.
+      const page = await kitPageState(session);
+      const file = page.downloadDisabled ? null : await downloadReport(session).catch(() => null);
+      lab.kitPage = {
+        openedByItself: session.openedByItself,
+        headline: page.headline,
+        cameToFront: page.kitPageInFront,
+        downloadOffered: !page.downloadDisabled,
+        downloaded: file !== null,
+        fileName: file?.name ?? null,
+        sameAsStored: file !== null && sameReport(file.text, result.report),
+      };
+      console.log(`Kit page: ${JSON.stringify(lab.kitPage)}`);
+    }
     if (result.report) {
       const problems: string[] = [];
       for (const fixture of result.report.fixtures) {
@@ -181,7 +219,7 @@ try {
     }
   }
 
-  if (!values['no-routing']) {
+  if (!values['no-routing'] && !owner) {
     console.log('Probing the redirect rules');
     const found = await findShortId(session);
     lab.shortForProbe = {

@@ -126,6 +126,18 @@ signed in, with Shorts on the home page; the owner build signed out, with Shorts
 and the owner build on a network whose watch pages are redirected to another site, where the run
 has to give steps up and carry on.
 
+The owner build is driven the way the owner drives it. The test waits for the kit to open its own
+page, presses "Start capture", reads the status once the page has come back to the front, presses
+"Download report", and checks the downloaded file. `npm run kit:selftest -- --only redirected`
+makes one of the four runs alone.
+
+```
+npm run kit:live -- --owner
+```
+
+rehearses the owner's signed-out run on live YouTube in the same way, from a throwaway profile. Its
+output goes to `.captures/`, which git ignores.
+
 ## Files
 
 | Path                                             | What it is                                                                                                                         |
