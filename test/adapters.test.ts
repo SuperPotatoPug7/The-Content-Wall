@@ -368,6 +368,64 @@ describe('selectors', () => {
       mainVideo: 1,
       anyShortsLink: 3,
       watchSidebar: 0,
+      watchSidebarShorts: 0,
+      homePage: 0,
+      subscriptionsPage: 0,
     });
+  });
+
+  it('tells the browse pages apart, also while an earlier one is still in the document', () => {
+    // What an in-app move from the home page to Subscriptions leaves behind (2026-12-23).
+    document.body.innerHTML = `
+      <ytd-page-manager>
+        <ytd-browse page-subtype="home" hidden>
+          <ytd-rich-section-renderer><ytd-rich-shelf-renderer is-shorts></ytd-rich-shelf-renderer></ytd-rich-section-renderer>
+        </ytd-browse>
+        <ytd-watch-flexy hidden></ytd-watch-flexy>
+        <ytd-browse page-subtype="subscriptions">
+          <ytd-rich-section-renderer><ytd-rich-shelf-renderer is-shorts></ytd-rich-shelf-renderer></ytd-rich-section-renderer>
+        </ytd-browse>
+      </ytd-page-manager>`;
+    expect(probe(document)).toMatchObject({ homePage: 1, subscriptionsPage: 1, homeShelfSection: 2 });
+    const onHome = document.querySelectorAll(`${SELECTORS.homePage} ${SELECTORS.homeShelfSection}`);
+    const onSubscriptions = document.querySelectorAll(
+      `${SELECTORS.subscriptionsPage} ${SELECTORS.homeShelfSection}`,
+    );
+    expect(onHome).toHaveLength(1);
+    expect(onSubscriptions).toHaveLength(1);
+    expect(onHome[0]).not.toBe(onSubscriptions[0]);
+  });
+
+  it('finds every Shorts item in the recommendations, whatever holds it', () => {
+    // No such shelf was served on 2026-12-23, so these are built from the tile and the row that
+    // were seen elsewhere, inside wrappers that have not been seen at all.
+    const tile = (n: number): string =>
+      `<ytm-shorts-lockup-view-model-v2><ytm-shorts-lockup-view-model>
+         <a class="reel-item-endpoint" href="/shorts/${rawId(n)}"></a>
+       </ytm-shorts-lockup-view-model></ytm-shorts-lockup-view-model-v2>`;
+    document.body.innerHTML = `
+      <ytd-watch-flexy><div id="secondary"><div id="secondary-inner">
+        <ytd-watch-next-secondary-results-renderer>
+          <yt-lockup-view-model id="video"><a href="/watch?v=${rawId(1)}"></a></yt-lockup-view-model>
+          <ytd-reel-shelf-renderer>${tile(2)}</ytd-reel-shelf-renderer>
+          <some-unknown-shelf>${tile(3)}</some-unknown-shelf>
+          <yt-lockup-view-model id="row"><a href="/shorts/${rawId(4)}"></a></yt-lockup-view-model>
+        </ytd-watch-next-secondary-results-renderer>
+      </div></div></ytd-watch-flexy>
+      <ytd-browse page-subtype="home">${tile(5)}</ytd-browse>`;
+    const found = [...document.querySelectorAll(SELECTORS.watchSidebarShorts)];
+    // Each tile is matched as its outer and its inner element; the row that leads to a Short once.
+    expect(found.map((element) => element.localName)).toEqual([
+      'ytm-shorts-lockup-view-model-v2',
+      'ytm-shorts-lockup-view-model',
+      'ytm-shorts-lockup-view-model-v2',
+      'ytm-shorts-lockup-view-model',
+      'yt-lockup-view-model',
+    ]);
+    expect(found.at(-1)?.id).toBe('row');
+    // Nothing outside the recommendations, and no ordinary video.
+    expect(found.every((element) => element.closest('#secondary') !== null)).toBe(true);
+    expect(document.querySelector('#video')?.matches(SELECTORS.watchSidebarShorts)).toBe(false);
+    expect(probe(document).watchSidebarShelf).toBe(1);
   });
 });

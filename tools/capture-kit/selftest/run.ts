@@ -205,6 +205,7 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     );
 
   // --- Home, and the search that replaces it when the home page is empty ---
+  is('home: the page element says which page it is', s.home?.dom?.probe?.homePage, 1);
   if (scenario.feed) {
     is('home: 18 Shorts in the page data', s.home?.pageData?.lockups, 18);
     is(
@@ -460,6 +461,8 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
   if (scenario.session === 'logged-in') {
     is('subscriptions: Shorts shelf in the page data', s.subscriptions?.pageData?.lockups, 6);
     is('subscriptions: shelf selector matches', s.subscriptions?.dom?.probe?.homeShelf, 1);
+    is('subscriptions: the page element says so', s.subscriptions?.dom?.probe?.subscriptionsPage, 1);
+    is('subscriptions: and it is not the home page', s.subscriptions?.dom?.probe?.homePage, 0);
   }
 }
 

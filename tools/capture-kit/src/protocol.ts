@@ -3,7 +3,7 @@ import type { DomNode } from '../../sanitizer/dom.ts';
 import type { FixtureHeader } from '../../sanitizer/fixture.ts';
 import type { Json } from '../../sanitizer/sanitize.ts';
 
-export const KIT_VERSION = '0.2.0';
+export const KIT_VERSION = '0.2.1';
 
 /** Marks the kit's window messages between the two content-script worlds. */
 export const CHANNEL = '__cw_capture_kit__';

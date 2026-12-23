@@ -1,0 +1,177 @@
+{
+  "_fixture": {
+    "kind": "dom",
+    "page": "watch-long-cold-page",
+    "session": "logged-out",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "tag": "ytd-watch-flexy",
+    "attrs": {
+      "is-two-columns_": ""
+    },
+    "children": [
+      {
+        "tag": "div",
+        "children": [
+          {
+            "tag": "div",
+            "children": [
+              {
+                "tag": "div",
+                "attrs": {
+                  "id": "player-container"
+                },
+                "children": [
+                  {
+                    "tag": "ytd-player",
+                    "children": [
+                      {
+                        "tag": "div",
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "id": "movie_player",
+                              "class": "html5-video-player"
+                            },
+                            "children": [
+                              {
+                                "tag": "div",
+                                "attrs": {
+                                  "class": "html5-video-container"
+                                },
+                                "children": [
+                                  {
+                                    "tag": "video",
+                                    "attrs": {
+                                      "class": "video-stream html5-main-video"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "tag": "div",
+        "attrs": {
+          "id": "columns"
+        },
+        "children": [
+          {
+            "tag": "div",
+            "attrs": {
+              "id": "secondary"
+            },
+            "children": [
+              {
+                "tag": "div",
+                "attrs": {
+                  "id": "secondary-inner"
+                },
+                "children": [
+                  {
+                    "tag": "div",
+                    "children": [
+                      {
+                        "tag": "cw-unknown",
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "id": "content"
+                            },
+                            "children": [
+                              {
+                                "tag": "cw-unknown",
+                                "children": [
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "id": "contents"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "cw-unknown",
+                                        "children": [
+                                          {
+                                            "tag": "a",
+                                            "attrs": {
+                                              "id": "endpoint",
+                                              "class": "yt-simple-endpoint",
+                                              "href": "/watch?v=CW-syn_001x"
+                                            }
+                                          },
+                                          {
+                                            "tag": "div",
+                                            "attrs": {
+                                              "hidden": ""
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "a",
+                                                "attrs": {
+                                                  "id": "endpoint",
+                                                  "class": "yt-simple-endpoint",
+                                                  "href": "/watch?v=CW-syn_001x",
+                                                  "hidden": ""
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      },
+                                      {
+                                        "tag": "cw-unknown",
+                                        "children": [
+                                          {
+                                            "tag": "a",
+                                            "attrs": {
+                                              "id": "endpoint",
+                                              "class": "yt-simple-endpoint",
+                                              "href": "/watch?v=CW-syn_001x"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "id": "related"
+                    },
+                    "children": [
+                      {
+                        "tag": "ytd-watch-next-secondary-results-renderer"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

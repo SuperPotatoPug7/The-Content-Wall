@@ -128,6 +128,15 @@ npm run check:fixtures
 Each sample is sanitised again and written only if it passes the fixture check. Keep the report
 itself out of the repository, or in `.captures/`, which git ignores.
 
+A report holds more samples than the tests need, and several of them say the same thing. Take the
+ones a test will read, by the names the report gives them. `name=page` files a sample under another
+page label, for a second sample of a page that already has a fixture:
+
+```
+npm run sanitize -- --report path/to/report.json --out-dir test/fixtures \
+  --only home.logged-in.initial-data --only search.logged-out.initial-data=search-rows
+```
+
 ## Testing the kit
 
 ```

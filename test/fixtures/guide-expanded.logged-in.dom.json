@@ -1,0 +1,85 @@
+{
+  "_fixture": {
+    "kind": "dom",
+    "page": "guide-expanded",
+    "session": "logged-in",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "tag": "ytd-guide-renderer",
+    "children": [
+      {
+        "tag": "div",
+        "attrs": {
+          "id": "sections"
+        },
+        "children": [
+          {
+            "tag": "ytd-guide-section-renderer",
+            "attrs": {
+              "guide-persistent-and-visible": ""
+            },
+            "children": [
+              {
+                "tag": "div",
+                "attrs": {
+                  "id": "items"
+                },
+                "children": [
+                  {
+                    "tag": "ytd-guide-entry-renderer",
+                    "children": [
+                      {
+                        "tag": "a",
+                        "attrs": {
+                          "id": "endpoint",
+                          "class": "yt-simple-endpoint",
+                          "href": "/"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "ytd-guide-entry-renderer",
+                    "children": [
+                      {
+                        "tag": "a",
+                        "attrs": {
+                          "id": "endpoint",
+                          "class": "yt-simple-endpoint"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "tag": "ytd-guide-collapsible-section-entry-renderer",
+                    "children": [
+                      {
+                        "tag": "div",
+                        "children": [
+                          {
+                            "tag": "ytd-guide-entry-renderer",
+                            "children": [
+                              {
+                                "tag": "a",
+                                "attrs": {
+                                  "id": "endpoint",
+                                  "class": "yt-simple-endpoint"
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

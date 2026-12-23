@@ -15,17 +15,40 @@ import { findAll, findAllOf } from '../shared/parse/findAll.ts';
 // ---------------------------------------------------------------------------------------------
 
 export const SELECTORS = {
+  /**
+   * The page element of a browse page, by kind. Each kind has an element of its own: when the tab
+   * moves on in-app, the old one stays in the document, not displayed, and the other one is shown
+   * (verified 2026-12-23). A stylesheet rule can be tied to one kind of page without any script.
+   */
+  homePage: 'ytd-browse[page-subtype="home"]',
+  subscriptionsPage: 'ytd-browse[page-subtype="subscriptions"]',
   /** A Shorts shelf on a grid page with its section wrapper: the wall's mount slot and the hide rule. */
   homeShelfSection: 'ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts])',
   homeShelf: 'ytd-rich-shelf-renderer[is-shorts]',
   /** Fallback mount point when no shelf slot appears. */
   homeGrid: 'ytd-rich-grid-renderer',
+  /**
+   * The link on a Shorts tile's picture. A tile has a second link, on its title, to the same Short.
+   * A shelf renders fewer tiles than its data holds (five of nine on 2026-12-23), so the wall is
+   * filled from the data and never from the tiles.
+   */
   shortsTileLink: 'ytm-shorts-lockup-view-model a.reel-item-endpoint[href^="/shorts/"]',
   /** A shelf of Shorts on the search page. Search is a later surface; the selector is kept for the fixtures. */
   searchShelf: 'grid-shelf-view-model',
   watchSidebar: '#secondary #secondary-inner',
   watchSidebarResults: 'ytd-watch-next-secondary-results-renderer',
+  /**
+   * A Shorts shelf in the recommendations of a watch page. None was served on 2026-12-23, signed in
+   * or out, so this is the element YouTube has used for such a shelf, unconfirmed.
+   */
   watchSidebarShelf: 'ytd-reel-shelf-renderer',
+  /**
+   * Every Shorts item in the recommendations, whatever holds it: the tile verified on the home and
+   * search pages, and an ordinary row whose link leads to a Short. The hide rule that does not
+   * depend on an element nobody has seen.
+   */
+  watchSidebarShorts:
+    '#secondary :is(ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model, yt-lockup-view-model:has(a[href^="/shorts/"]))',
   miniGuideShortsEntry: 'ytd-mini-guide-entry-renderer:has(a[href^="/shorts"])',
   /**
    * Matches only where the wide guide's Shorts entry is a link. On 2026-12-23 it was not: its anchor
@@ -92,6 +115,7 @@ const text = (value: unknown): string | undefined =>
 export interface ShelfItem {
   videoId: string;
   title: string;
+  /** Missing more often than not: no item on the home page or the search page carried one on 2026-12-23. */
   viewsText?: string;
   thumbnail: { url: string; width: number; height: number }[];
 }
@@ -245,15 +269,25 @@ export interface NavigationSummary {
   pageType: string | null;
   /** The video the navigation targets, for watch and Shorts pages. */
   videoId: string | null;
-  /** The target as YouTube wrote it, path and query: `url` on the start event, `response.url` on the finish event. */
+  /**
+   * The target as YouTube wrote it, path and query: `url` on the start event, `response.url` on the
+   * finish event. On the first finish event of a document that was loaded with the origin marker,
+   * it still carries the marker: it is the address the server was asked for, not the address bar
+   * (verified 2026-12-23).
+   */
   url: string | null;
   /**
-   * Only on `yt-navigate-finish`: true when the page was reached through the browser's history.
-   * Such a navigation sends no `yt-navigate-start` first (verified 2026-12-23), so nothing may wait
-   * for a start event before it acts on a finish event.
+   * Only on `yt-navigate-finish`: true when YouTube brought the page back from its own store of
+   * visited pages. Such a navigation sends no `yt-navigate-start` first (verified 2026-12-23, going
+   * back to a search page), so nothing may wait for a start event before it acts on a finish event.
+   * It does not say "the Back button": going back to a watch page was an ordinary navigation, with
+   * a start event and `false` here (verified 2026-12-23).
    */
   fromHistory: boolean | null;
-  /** Present on `yt-navigate-finish` for a watch page. */
+  /**
+   * Present on `yt-navigate-finish` for a watch page, cold and in-app, signed in and out (verified
+   * 2026-12-23): the classification of the video the tab is moving to.
+   */
   player: PlayerSummary | null;
   /** The page data that came with `yt-navigate-finish`, for shelf extraction. */
   pageData: unknown;

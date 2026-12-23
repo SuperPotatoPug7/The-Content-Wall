@@ -9,6 +9,11 @@
  * carry anything into the repository that the allowlist would not have written):
  *   node scripts/sanitize-fixture.ts --report .captures/report.json --out-dir test/fixtures
  *
+ * Some parts of a report only, each named as the report names it. `name=page` files the part under
+ * another page label, for a second sample of a page that already has a fixture:
+ *   node scripts/sanitize-fixture.ts --report .captures/report.json --out-dir test/fixtures \
+ *        --only home.logged-in.initial-data --only search.logged-out.initial-data=search-rows
+ *
  * Raw captures belong in .captures/ (ignored by git) or outside the repository. Delete them once
  * the fixture exists. Nothing is written unless the result passes the fixture check.
  */
@@ -37,6 +42,7 @@ const { values } = parseArgs({
     out: { type: 'string' },
     report: { type: 'string' },
     'out-dir': { type: 'string' },
+    only: { type: 'string', multiple: true },
     force: { type: 'boolean', default: false },
   },
 });
@@ -84,10 +90,27 @@ function write(path: string, head: Omit<FixtureHeader, 'sanitizerVersion'>, raw:
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
 
+/** `--only` as a map from a part's name in the report to the page label it is filed under (null: its own). */
+function selection(): Map<string, string | null> | undefined {
+  if (values.only === undefined) return undefined;
+  const wanted = new Map<string, string | null>();
+  for (const item of values.only) {
+    const [name, page, ...rest] = item.split('=');
+    if (name === undefined || !FIXTURE_NAME.test(name) || rest.length > 0)
+      die(`--only takes a part's name, or name=page: "${item}"`);
+    if (page !== undefined && !PAGE_LABEL.test(page))
+      die(`--only ${name}: the page label must be short and lower-case, such as "search-rows"`);
+    wanted.set(name, page ?? null);
+  }
+  return wanted;
+}
+
 if (values.report !== undefined) {
   const outDir = values['out-dir'] ?? die('--report needs --out-dir');
   const report = readJson(values.report) as { fixtures?: unknown };
   if (!Array.isArray(report.fixtures)) die('the report has no "fixtures" list');
+  const wanted = selection();
+  const found = new Set<string>();
   let written = 0;
   for (const entry of report.fixtures as {
     name?: unknown;
@@ -98,16 +121,24 @@ if (values.report !== undefined) {
       console.error('  skipped an entry with an invalid name');
       continue;
     }
+    if (wanted !== undefined && !wanted.has(entry.name)) continue;
+    found.add(entry.name);
     const head = header(
       entry.header?.kind,
-      entry.header?.page,
+      wanted?.get(entry.name) ?? entry.header?.page,
       entry.header?.session,
       entry.header?.captureDate,
     );
-    if (write(join(outDir, `${entry.name}.json`), head, entry.data)) written += 1;
+    // The file is named after its header, which is what the fixture tests expect.
+    const file = `${head.page}.${head.session}.${head.kind}.json`;
+    if (write(join(outDir, file), head, entry.data)) written += 1;
   }
-  console.log(`${written} of ${report.fixtures.length} fixture(s) written.`);
+  for (const name of wanted?.keys() ?? []) {
+    if (!found.has(name)) die(`the report has no part named ${name}`);
+  }
+  console.log(`${written} of ${wanted?.size ?? report.fixtures.length} fixture(s) written.`);
 } else {
+  if (values.only !== undefined) die('--only goes with --report');
   const input = values.in ?? die('pass --in <raw capture> or --report <kit report>');
   const output = values.out ?? die('--in needs --out');
   const ok = write(output, header(values.kind, values.page, values.session, values.date), readJson(input));
