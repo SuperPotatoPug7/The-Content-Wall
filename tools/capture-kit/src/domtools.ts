@@ -160,3 +160,10 @@ export function recordPageStrings(scope: ParentNode, into: RawStrings, maxElemen
 }
 
 export const isDisplayed = (element: Element): boolean => element.getClientRects().length > 0;
+
+/** Displayed, and not pushed out of the window sideways the way a closed drawer is. */
+export function isOnScreen(element: Element): boolean {
+  if (element.getClientRects().length === 0) return false;
+  const box = element.getBoundingClientRect();
+  return box.right > 0 && box.left < window.innerWidth;
+}

@@ -15,10 +15,10 @@
  * It adds listeners and reads. It defines no global and changes nothing on the page, except when
  * asked to navigate (the `navigate` request).
  */
-import { isVideoId, SELECTORS } from '../../../src/yt/adapters.ts';
+import { isGuideShortsEntry, isVideoId, SELECTORS } from '../../../src/yt/adapters.ts';
 import { createContext, sanitize } from '../../sanitizer/sanitize.ts';
 import { keepEnum } from '../../sanitizer/synth.ts';
-import { describeElement } from './domtools.ts';
+import { describeElement, isOnScreen } from './domtools.ts';
 import { guarded, RawStrings } from './guard.ts';
 import { CHANNEL, type MainOp, type MainRequest, type MainResponse } from './protocol.ts';
 import {
@@ -292,7 +292,9 @@ async function waitForGlobal(name: string, waitMs: number): Promise<unknown> {
   return page[name];
 }
 
-const lastNav = (type: string): NavRecord | undefined => navs.findLast((nav) => nav.type === type);
+/** The last `yt-navigate-finish` at or after `since`: the data of this navigation, never of an earlier one. */
+const finishSince = (since: unknown): NavRecord | undefined =>
+  navs.findLast((nav) => nav.type === 'yt-navigate-finish' && nav.t >= Number(since ?? 0));
 
 async function pageInfo(args: Obj): Promise<unknown> {
   // The page fills its configuration in a moment after the script that defines it has run.
@@ -330,7 +332,7 @@ async function pageInfo(args: Obj): Promise<unknown> {
 async function initialData(args: Obj): Promise<unknown> {
   const fromNav = args.source === 'nav';
   const raw = fromNav
-    ? dig(lastNav('yt-navigate-finish')?.detail, 'response', 'response')
+    ? dig(finishSince(args.since)?.detail, 'response', 'response')
     : await waitForGlobal('ytInitialData', Number(args.waitMs ?? 0));
   if (!isObj(raw)) return { present: false };
   const shortIds = shortIdsIn(raw);
@@ -352,7 +354,7 @@ async function initialData(args: Obj): Promise<unknown> {
 async function playerResponse(args: Obj): Promise<unknown> {
   const fromNav = args.source === 'nav';
   const raw = fromNav
-    ? dig(lastNav('yt-navigate-finish')?.detail, 'response', 'playerResponse')
+    ? dig(finishSince(args.since)?.detail, 'response', 'playerResponse')
     : await waitForGlobal('ytInitialPlayerResponse', Number(args.waitMs ?? 0));
   if (!isObj(raw)) return { present: false };
   const id = dig(raw, 'videoDetails', 'videoId');
@@ -456,7 +458,7 @@ function hrefShape(element: Element | null): string {
  * are an account's subscriptions.
  */
 function guide(): unknown {
-  const entries = [...document.querySelectorAll('ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer')];
+  const entries = [...document.querySelectorAll(SELECTORS.guideEntries)];
   const shown: Record<string, boolean> = {};
   const icons: Record<string, string[]> = {};
   const positions: Record<string, number> = {};
@@ -467,27 +469,31 @@ function guide(): unknown {
     // The entry's place among the elements of its kind: how the isolated world finds the same element.
     const index = positions[tag] ?? 0;
     positions[tag] = index + 1;
-    const displayed = entry.getClientRects().length > 0;
+    const displayed = isOnScreen(entry);
     shown[tag] = (shown[tag] ?? false) || displayed;
     const data = (entry as unknown as Obj).data;
-    const endpoint = dig(data, 'navigationEndpoint');
+    // A link entry carries a navigation endpoint. The wide guide's Shorts entry carries a service endpoint.
+    const endpointKey = isObj(dig(data, 'navigationEndpoint'))
+      ? 'navigationEndpoint'
+      : isObj(dig(data, 'serviceEndpoint'))
+        ? 'serviceEndpoint'
+        : null;
+    const endpoint = endpointKey === null ? undefined : dig(data, endpointKey);
     const url = dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'url');
     const iconType = keepEnum('iconType', dig(data, 'icon', 'iconType')) ?? null;
     if (iconType === null) continue;
     const list = (icons[tag] ??= []);
     if (list.length < 14) list.push(iconType);
     const anchor = entry.querySelector('a');
-    const isShorts =
-      isObj(dig(endpoint, 'reelWatchEndpoint')) ||
-      (typeof url === 'string' && url.startsWith('/shorts')) ||
-      hrefShape(anchor).startsWith('/shorts') ||
-      /SHORTS/.test(iconType);
+    const isShorts = isGuideShortsEntry(data) || hrefShape(anchor).startsWith('/shorts');
     const describe = (): unknown => ({
       tag,
       index,
       displayed,
       iconType,
       positionAmongIcons: list.length,
+      adapterSaysShorts: isGuideShortsEntry(data),
+      endpointKey,
       reelWatchEndpoint: isObj(dig(endpoint, 'reelWatchEndpoint')),
       webPageType:
         keepEnum('webPageType', dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'webPageType')) ??

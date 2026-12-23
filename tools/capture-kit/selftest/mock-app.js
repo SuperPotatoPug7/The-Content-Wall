@@ -215,8 +215,24 @@
         accessibility: { accessibilityData: { label: anchor.textContent } },
       };
       if (shorts && href === null) {
-        // The wide layout's Shorts entry: no link target and no navigation endpoint, only its icon.
-        entry.data = { ...common, icon: { iconType: 'TAB_SHORTS_CAIRO' }, isPrimary: true };
+        // The wide layout's Shorts entry: not a link. Its data holds a service endpoint, no navigation endpoint.
+        entry.data = {
+          ...common,
+          icon: { iconType: 'TAB_SHORTS_CAIRO' },
+          isPrimary: true,
+          serviceEndpoint: {
+            clickTrackingParams: 'CANARYclick',
+            commandMetadata: {
+              webCommandMetadata: { url: '/shorts/', webPageType: 'WEB_PAGE_TYPE_SHORTS', rootVe: 37414 },
+            },
+            reelWatchEndpoint: {
+              inputType: 'REEL_WATCH_INPUT_TYPE_SEEDLESS',
+              params: 'CANARYparams',
+              playerParams: 'CANARYplayerParams',
+              sequenceProvider: 'REEL_WATCH_SEQUENCE_PROVIDER_RPC',
+            },
+          },
+        };
         continue;
       }
       entry.data = {

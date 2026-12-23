@@ -5,6 +5,7 @@ import {
   extractShortsShelves,
   isAdShowing,
   isContentDuration,
+  isGuideShortsEntry,
   isShortForm,
   isVideoId,
   lockupToShelfItem,
@@ -98,6 +99,49 @@ describe('shelves', () => {
   it('returns nothing for a page without Shorts', () => {
     expect(extractShelfItems(rawHomeInitialData({ shelves: [] }))).toEqual([]);
     expect(extractShortsShelves(undefined)).toEqual([]);
+  });
+});
+
+describe('guide entries', () => {
+  // The shapes recorded on live YouTube on 2026-12-23, with made-up values.
+  const wideShorts = {
+    icon: { iconType: 'TAB_SHORTS_CAIRO' },
+    isPrimary: true,
+    serviceEndpoint: {
+      commandMetadata: { webCommandMetadata: { url: '/shorts/', webPageType: 'WEB_PAGE_TYPE_SHORTS' } },
+      reelWatchEndpoint: { sequenceProvider: 'REEL_WATCH_SEQUENCE_PROVIDER_RPC' },
+    },
+  };
+  const home = {
+    icon: { iconType: 'TAB_HOME_CAIRO' },
+    navigationEndpoint: {
+      commandMetadata: { webCommandMetadata: { url: '/', webPageType: 'WEB_PAGE_TYPE_BROWSE' } },
+      browseEndpoint: { browseId: 'FEwhat_to_watch' },
+    },
+  };
+
+  it('recognises the Shorts entry by its icon, old or new', () => {
+    expect(isGuideShortsEntry(wideShorts)).toBe(true);
+    expect(isGuideShortsEntry({ icon: { iconType: 'TAB_SHORTS' } })).toBe(true);
+    expect(isGuideShortsEntry({ icon: { iconType: 'TAB_SHORTSISH' } })).toBe(false);
+  });
+
+  it('recognises it by where it leads when the icon is renamed', () => {
+    expect(isGuideShortsEntry({ ...wideShorts, icon: { iconType: 'SOMETHING_NEW' } })).toBe(true);
+    const linked = {
+      navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/shorts/' } } },
+    };
+    expect(isGuideShortsEntry(linked)).toBe(true);
+  });
+
+  it('leaves every other entry alone', () => {
+    expect(isGuideShortsEntry(home)).toBe(false);
+    expect(isGuideShortsEntry({ icon: { iconType: 'TAB_SUBSCRIPTIONS_CAIRO' } })).toBe(false);
+    const elsewhere = {
+      navigationEndpoint: { commandMetadata: { webCommandMetadata: { url: '/shortsighted' } } },
+    };
+    expect(isGuideShortsEntry(elsewhere)).toBe(false);
+    for (const odd of [undefined, null, 'TAB_SHORTS', 7, []]) expect(isGuideShortsEntry(odd)).toBe(false);
   });
 });
 

@@ -27,7 +27,13 @@ export const SELECTORS = {
   watchSidebarResults: 'ytd-watch-next-secondary-results-renderer',
   watchSidebarShelf: 'ytd-reel-shelf-renderer',
   miniGuideShortsEntry: 'ytd-mini-guide-entry-renderer:has(a[href^="/shorts"])',
+  /**
+   * Matches only where the wide guide's Shorts entry is a link. Since the 2026 redesign it is not
+   * (verified 2026-12-23), and the entry is found through its data instead: see `isGuideShortsEntry`.
+   */
   guideShortsEntry: 'ytd-guide-entry-renderer:has(a[href^="/shorts"])',
+  /** Every guide entry, wide and narrow: the elements whose data `isGuideShortsEntry` reads. */
+  guideEntries: 'ytd-guide-entry-renderer, ytd-mini-guide-entry-renderer',
   playerRoot: '#movie_player',
   mainVideo: '#movie_player video.html5-main-video',
   anyShortsLink: 'a[href^="/shorts"], a[href*="youtube.com/shorts"]',
@@ -58,6 +64,8 @@ export const KEYS = {
   shelfContainers: ['richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel'],
   /** How a Shorts shelf is recognised without reading its (translated) title. */
   shortsShelfIcon: 'YOUTUBE_SHORTS_BRAND_24',
+  /** The icon of the guide's Shorts entry: `TAB_SHORTS`, and `TAB_SHORTS_CAIRO` since the 2026 redesign. */
+  guideShortsIcon: /^TAB_SHORTS(?:_|$)/,
 } as const;
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -114,6 +122,24 @@ export function lockupToShelfItem(lockup: unknown): ShelfItem | null {
     '';
   const viewsText = text(dig(lockup, 'overlayMetadata', 'secondaryText', 'content'));
   return { videoId, title, ...(viewsText === undefined ? {} : { viewsText }), thumbnail: thumbnails(lockup) };
+}
+
+/**
+ * Whether a guide entry's own data describes the Shorts entry. The data is the `data` property of
+ * `ytd-guide-entry-renderer` and `ytd-mini-guide-entry-renderer`, which only the page's world can
+ * read. It is needed because the wide guide's Shorts entry is not a link (verified 2026-12-23): it
+ * has no target for a selector to match, and its label is translated.
+ */
+export function isGuideShortsEntry(data: unknown): boolean {
+  const icon = dig(data, 'icon', 'iconType');
+  if (typeof icon === 'string' && KEYS.guideShortsIcon.test(icon)) return true;
+  for (const key of ['navigationEndpoint', 'serviceEndpoint']) {
+    const endpoint = dig(data, key);
+    if (isObj(dig(endpoint, 'reelWatchEndpoint'))) return true;
+    const url = dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'url');
+    if (typeof url === 'string' && /^\/shorts(?:\/|$)/.test(url)) return true;
+  }
+  return false;
 }
 
 export interface ShortsShelf {

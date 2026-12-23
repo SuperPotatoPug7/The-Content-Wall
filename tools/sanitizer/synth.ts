@@ -6,7 +6,7 @@
  * to pick a bucket (orientation, duration range) or to keep two references to the same video equal.
  */
 
-export const SANITIZER_VERSION = '1.0.0';
+export const SANITIZER_VERSION = '1.1.0';
 
 /** Shape of a real YouTube video id. */
 export const VIDEO_ID_SHAPE = /^[A-Za-z0-9_-]{11}$/;
@@ -45,19 +45,24 @@ export class SynthIds {
   }
 }
 
-export const synthTitle = (n: number): string => `Synthetic title ${n}`;
-export const synthViews = (n: number): string => `${n}K views`;
+/*
+ * Synthetic text is written so that it cannot be mistaken for text from a page: every part of it
+ * carries the word "synthetic". A realistic "12K views" could equal a real view count on the very
+ * page it stands in for, and the capture kit's export guard would then (rightly) refuse the sample.
+ */
+export const synthTitle = (n: number): string => `synthetic title ${n}`;
+export const synthViews = (n: number): string => `${n}K synthetic views`;
 export const synthAccessibilityText = (n: number, englishTemplate: boolean): string =>
-  englishTemplate ? `${synthTitle(n)}, ${synthViews(n)} - play Short` : `Synthetic accessibility text ${n}`;
+  englishTemplate ? `${synthTitle(n)}, ${synthViews(n)} - play Short` : `synthetic accessibility text ${n}`;
 export const synthThumbnailUrl = (synthId: string): string =>
   `https://i.ytimg.com/vi/${synthId}/cw-synthetic.jpg`;
 
 export const GRAMMAR = {
   videoId: SYNTH_VIDEO_ID,
-  title: /^Synthetic title [0-9]{1,5}$/,
-  views: /^[0-9]{1,5}K views$/,
+  title: /^synthetic title [0-9]{1,5}$/,
+  views: /^[0-9]{1,5}K synthetic views$/,
   accessibilityText:
-    /^(?:Synthetic title [0-9]{1,5}, [0-9]{1,5}K views - play Short|Synthetic accessibility text [0-9]{1,5})$/,
+    /^(?:synthetic title [0-9]{1,5}, [0-9]{1,5}K synthetic views - play Short|synthetic accessibility text [0-9]{1,5})$/,
   thumbnailUrl: new RegExp(`^https://i\\.ytimg\\.com/vi/${SYNTH_VIDEO_ID_SOURCE}/cw-synthetic\\.jpg$`),
   entityId: new RegExp(`^[a-z][a-z-]{0,40}-${SYNTH_VIDEO_ID_SOURCE}$`),
   /** App routes with no personal part, and the two video routes with a synthetic id. */

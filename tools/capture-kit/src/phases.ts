@@ -17,6 +17,7 @@ import {
   customElementsIn,
   describeElement,
   isDisplayed,
+  isOnScreen,
   rawSkeleton,
   recordPageStrings,
 } from './domtools.ts';
@@ -158,8 +159,10 @@ async function capturePageData(
   label: string,
   source: 'page' | 'nav',
   waitMs = 12_000,
+  /** For `nav`: only a navigation that finished at or after this time counts. */
+  since = 0,
 ): Promise<RunState['priv']> {
-  const answer = await rpc<Info>('initial-data', { source, waitMs }, waitMs + 20_000);
+  const answer = await rpc<Info>('initial-data', { source, waitMs, since }, waitMs + 20_000);
   if (!answer.present) {
     step.spikes.pageData = { present: false };
     return { shortIds: [], longIds: [] };
@@ -176,8 +179,13 @@ async function capturePlayer(
   label: string,
   source: 'page' | 'nav',
   withFixture = true,
+  since = 0,
 ): Promise<void> {
-  const answer = await rpc<Info>('player-response', { source, waitMs: source === 'page' ? 4000 : 0 });
+  const answer = await rpc<Info>('player-response', {
+    source,
+    waitMs: source === 'page' ? 4000 : 0,
+    since,
+  });
   if (!answer.present) {
     step.spikes.player = { present: false };
     return;
@@ -533,8 +541,8 @@ async function showMore(): Promise<unknown> {
 
 const GUIDE_ENTRY = 'ytd-guide-entry-renderer';
 const MINI_ENTRY = 'ytd-mini-guide-entry-renderer';
-const displayedCount = (selector: string): number =>
-  [...document.querySelectorAll(selector)].filter(isDisplayed).length;
+const onScreenCount = (selector: string): number =>
+  [...document.querySelectorAll(selector)].filter(isOnScreen).length;
 
 /** One look at the guide as it is now: counts, selector matches, YouTube's own data for the entries, skeletons. */
 async function guideSnapshot(pageStrings: RawStrings): Promise<Info> {
@@ -562,9 +570,9 @@ async function guideSnapshot(pageStrings: RawStrings): Promise<Info> {
   const miniShorts = shortsAmong(MINI_ENTRY, mini);
   return {
     expandedEntries: expanded.length,
-    expandedDisplayed: expanded.filter(isDisplayed).length,
+    expandedDisplayed: expanded.filter(isOnScreen).length,
     miniEntries: mini.length,
-    miniDisplayed: mini.filter(isDisplayed).length,
+    miniDisplayed: mini.filter(isOnScreen).length,
     selectorMatches: {
       guideShortsEntry: count(SELECTORS.guideShortsEntry),
       miniGuideShortsEntry: count(SELECTORS.miniGuideShortsEntry),
@@ -594,7 +602,7 @@ async function guideProbe(step: StepResult): Promise<void> {
   const toggle = document.querySelector<HTMLElement>(
     'ytd-masthead #guide-button button, ytd-masthead #guide-button',
   );
-  const shown = (): string => `${displayedCount(GUIDE_ENTRY) > 0} ${displayedCount(MINI_ENTRY) > 0}`;
+  const shown = (): string => `${onScreenCount(GUIDE_ENTRY) > 0} ${onScreenCount(MINI_ENTRY) > 0}`;
   const initial = await guideSnapshot(pageStrings);
   let afterToggle: Info | null = null;
   let toggled = false;
@@ -1027,8 +1035,8 @@ async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome>
   await save('inapp-long', step);
 
   const data: StepResult = { fixtures: [], spikes: {} };
-  await capturePlayer(data, 'watch-long-inapp', 'nav');
-  const priv = await capturePageData(data, 'watch-long-inapp', 'nav', 0);
+  await capturePlayer(data, 'watch-long-inapp', 'nav', true, since);
+  const priv = await capturePageData(data, 'watch-long-inapp', 'nav', 0, since);
   await sleep(1500);
   captureWatchDom(data, 'watch-long-page', [
     ...run.priv.shortIds,
@@ -1090,8 +1098,8 @@ async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome
 
   // The same Short page as a full load gives, reached inside the app: what the navigation carried.
   const data: StepResult = { fixtures: [], spikes: {} };
-  await capturePlayer(data, 'watch-short-inapp', 'nav');
-  const priv = await capturePageData(data, 'watch-short-inapp', 'nav', 0);
+  await capturePlayer(data, 'watch-short-inapp', 'nav', true, since);
+  const priv = await capturePageData(data, 'watch-short-inapp', 'nav', 0, since);
   await sleep(1000);
   captureWatchDom(data, 'watch-short-inapp-page', [
     ...run.priv.shortIds,
@@ -1126,7 +1134,7 @@ async function inappHome(run: RunState, context: PhaseContext): Promise<Outcome>
   step.spikes.onHome = location.pathname === '/';
   await sleep(1200);
   await captureTimeline(step, 'inapp-home', since);
-  const priv = await capturePageData(step, 'home-inapp', 'nav', 0);
+  const priv = await capturePageData(step, 'home-inapp', 'nav', 0, since);
   step.spikes.shelfAppeared = await until(
     () => document.querySelector(SELECTORS.homeShelf) !== null,
     priv.shortIds.length > 0 ? 8000 : 2000,

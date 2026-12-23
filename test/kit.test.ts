@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createContext, sanitize } from '../tools/sanitizer/sanitize.ts';
 import { distribution, pool } from '../tools/capture-kit/src/bench.ts';
-import { guarded, guardExport, isContentString, RawStrings } from '../tools/capture-kit/src/guard.ts';
+import {
+  guarded,
+  guardExport,
+  isContentString,
+  RawStrings,
+  standsAlone,
+} from '../tools/capture-kit/src/guard.ts';
 import {
   describePlayerResponse,
   describeShortsData,
@@ -66,6 +72,42 @@ describe('export guard', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.reasons).toEqual(['page-string x1']);
     expect(JSON.stringify(verdict)).not.toContain(CANARY);
+  });
+
+  it('counts a page string only where it stands as a piece of its own', () => {
+    const seen = new RawStrings();
+    for (const text of ['Contents', 'Vertical', 'Cooking with Sam', '(Official Video)']) seen.addString(text);
+    // An ordinary word from the page inside one of YouTube's field names is not a leak.
+    const shape = {
+      chain: 'contents.primaryContents.sectionListRenderer.contents[]',
+      keys: ['enableVerticalExpansion', 'primaryContents'],
+    };
+    expect(guardExport(shape, seen)).toEqual({ ok: true, reasons: [] });
+    // The same words as a value of their own, as a key, or as a part of a longer text, are.
+    expect(guardExport({ value: 'Contents' }, seen).reasons).toEqual(['page-string x1']);
+    expect(guardExport({ Vertical: 1 }, seen).reasons).toEqual(['page-string x1']);
+    expect(guardExport({ value: 'see: Vertical, and more' }, seen).reasons).toEqual(['page-string x1']);
+    expect(guardExport({ value: 'https://example.test/Cooking with Sam/x.jpg' }, seen).ok).toBe(false);
+    expect(guardExport({ value: 'title(Official Video)' }, seen).ok).toBe(false);
+  });
+
+  it('finds the edges of a piece of text', () => {
+    expect(standsAlone('primaryContents', 'Contents')).toBe(false);
+    expect(standsAlone('Contents2', 'Contents')).toBe(false);
+    expect(standsAlone('a Contents.', 'Contents')).toBe(true);
+    expect(standsAlone('primaryContents, Contents', 'Contents')).toBe(true);
+    // A letter of another script is an edge: better one refusal too many than one too few.
+    expect(standsAlone('日本Contents語', 'Contents')).toBe(true);
+    expect(standsAlone('anything', '')).toBe(false);
+  });
+
+  it('is not tripped by a real view count that looks like a synthetic one', () => {
+    const raw = rawHomeInitialData({ shelves: [12] });
+    const seen = new RawStrings();
+    seen.addDocument(raw);
+    for (const text of ['12K views', '1K views', '2.6M views', 'Synthetic title 3']) seen.addString(text);
+    const fixture = sanitize('initial-data', raw, createContext());
+    expect(guardExport(fixture, seen, shortIdsIn(raw))).toEqual({ ok: true, reasons: [] });
   });
 
   it('refuses a real id, even as a key', () => {

@@ -5,6 +5,12 @@
  * the strings that were actually on the page (titles, names, ids, URLs, tokens) and refuses the
  * export if any of them, or any forbidden pattern, shows up in it. A refusal names the rule that
  * fired and never the value.
+ *
+ * A page string counts when it stands in the export as a piece of its own: at the start or end of
+ * a string, or next to a space or punctuation. It does not count inside a longer run of letters and
+ * digits, because that is how an ordinary word on the page ("Contents", "Vertical") shows up inside
+ * one of YouTube's own field names (`primaryContents`, `enableVerticalExpansion`), which a shape
+ * report is made of. A value that was copied keeps its edges, so it is still caught.
  */
 import { FIXTURE_PATTERNS, scanText } from '../../sanitizer/forbidden.ts';
 import { ENUM_GRAMMAR } from '../../sanitizer/synth.ts';
@@ -56,12 +62,29 @@ export class RawStrings {
     }
   }
 
-  /** How many of the recorded strings occur in `text`. */
+  /** How many of the recorded strings stand in `text` as a piece of their own. */
   countIn(text: string): number {
     let leaks = 0;
-    for (const raw of this.#strings) if (text.includes(raw)) leaks += 1;
+    for (const raw of this.#strings) if (standsAlone(text, raw)) leaks += 1;
     return leaks;
   }
+}
+
+/** ASCII letters and digits. Any other character, a letter of another script included, is an edge. */
+const isWordCode = (code: number): boolean =>
+  (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+
+/** Whether `piece` occurs in `text` without a letter or digit directly before it and directly after it. */
+export function standsAlone(text: string, piece: string): boolean {
+  if (piece.length === 0) return false;
+  for (let at = text.indexOf(piece); at !== -1; at = text.indexOf(piece, at + 1)) {
+    const end = at + piece.length;
+    const gluedBefore = at > 0 && isWordCode(text.charCodeAt(at - 1)) && isWordCode(piece.charCodeAt(0));
+    const gluedAfter =
+      end < text.length && isWordCode(text.charCodeAt(end)) && isWordCode(piece.charCodeAt(piece.length - 1));
+    if (!gluedBefore && !gluedAfter) return true;
+  }
+  return false;
 }
 
 function exportedText(exported: unknown): string {

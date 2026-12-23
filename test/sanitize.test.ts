@@ -115,11 +115,11 @@ describe('sanitize: home page data', () => {
     const [first] = lockups(out);
     expect(first).toEqual({
       entityId: 'shorts-shelf-item-CW-syn_001x',
-      accessibilityText: 'Synthetic title 1, 1K views - play Short',
+      accessibilityText: 'synthetic title 1, 1K synthetic views - play Short',
       onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: 'CW-syn_001x' } } },
       overlayMetadata: {
-        primaryText: { content: 'Synthetic title 1' },
-        secondaryText: { content: '1K views' },
+        primaryText: { content: 'synthetic title 1' },
+        secondaryText: { content: '1K synthetic views' },
       },
       thumbnailViewModel: {
         thumbnailViewModel: {
@@ -174,7 +174,7 @@ describe('sanitize: home page data', () => {
       sources: [{ url: 'https://i.ytimg.com/vi/CW-syn_001x/cw-synthetic.jpg', width: 405, height: 720 }],
     });
     expect(lockup?.thumbnailViewModel).toBeUndefined();
-    expect(lockup?.accessibilityText).toBe('Synthetic accessibility text 1');
+    expect(lockup?.accessibilityText).toBe('synthetic accessibility text 1');
   });
 });
 
