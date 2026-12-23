@@ -137,6 +137,8 @@ if (values.report !== undefined) {
     if (!found.has(name)) die(`the report has no part named ${name}`);
   }
   console.log(`${written} of ${wanted?.size ?? report.fixtures.length} fixture(s) written.`);
+  // A sample that was asked for by name and not written is a failure, not a remark.
+  if (wanted !== undefined && written < wanted.size) process.exit(1);
 } else {
   if (values.only !== undefined) die('--only goes with --report');
   const input = values.in ?? die('pass --in <raw capture> or --report <kit report>');
