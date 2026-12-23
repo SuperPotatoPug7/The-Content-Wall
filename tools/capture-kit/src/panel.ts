@@ -121,7 +121,7 @@ function start(mode: RunMode, skip: Phase[] = [], bench?: BenchPlan): void {
 }
 
 startButton.addEventListener('click', () => start(hasRules ? 'lab' : 'owner'));
-stopButton.addEventListener('click', () => void chrome.storage.local.remove(STORAGE.run));
+stopButton.addEventListener('click', () => void chrome.runtime.sendMessage({ type: 'stop-run' }));
 clearButton.addEventListener(
   'click',
   () => void chrome.storage.local.remove([STORAGE.run, STORAGE.report, STORAGE.ruleLog]),

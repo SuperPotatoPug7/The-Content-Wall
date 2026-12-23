@@ -181,7 +181,13 @@ try {
       pressStart: owner,
     });
     console.log(`${result.timedOut ? 'Timed out' : 'Finished'} after ${result.seconds}s`);
-    lab.run = { seconds: result.seconds, timedOut: result.timedOut, runStateLeft: result.runStateLeft };
+    lab.run = {
+      seconds: result.seconds,
+      timedOut: result.timedOut,
+      runStateLeft: result.runStateLeft,
+      tabMuted: result.tabMuted,
+      tabClosed: result.tabClosed,
+    };
     if (owner) {
       // What the owner sees and gets: the status on the kit's page, and the downloaded file.
       const page = await kitPageState(session);

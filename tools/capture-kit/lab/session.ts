@@ -109,19 +109,41 @@ export interface RunResult {
   runStateLeft: boolean;
   timedOut: boolean;
   seconds: number;
+  /** The run's tab was muted every time it was looked at. `null` if it was never seen. */
+  tabMuted: boolean | null;
+  /** The run's tab was gone a moment after the run ended. `null` if it was never seen. */
+  tabClosed: boolean | null;
 }
+
+/** `true` or `false` for a tab that exists, `null` for one that is gone. */
+const tabMuted = (session: KitSession, tabId: number): Promise<boolean | null> =>
+  session.panel.evaluate(
+    (id) =>
+      chrome.tabs.get(id).then(
+        (tab) => tab.mutedInfo?.muted === true,
+        () => null,
+      ),
+    tabId,
+  );
 
 /** How long a report without its run state may stay open before the run counts as stopped early. */
 const STOPPED_EARLY_MS = 3000;
 
 /**
  * Starts a run from the kit's page and waits for it to end. With `pressStart` the run is started the
- * way the owner starts it, with the "Start capture" button, and the build decides the mode.
+ * way the owner starts it, with the "Start capture" button, and the build decides the mode. With
+ * `stopAfterMs` the "Stop" button is pressed once, that long after the start.
  */
 export async function runKit(
   session: KitSession,
   mode: RunMode,
-  options: { skip?: Phase[]; timeoutMs?: number; log?: (line: string) => void; pressStart?: boolean } = {},
+  options: {
+    skip?: Phase[];
+    timeoutMs?: number;
+    log?: (line: string) => void;
+    pressStart?: boolean;
+    stopAfterMs?: number;
+  } = {},
 ): Promise<RunResult> {
   const started = Date.now();
   const timeoutMs = options.timeoutMs ?? 300_000;
@@ -137,9 +159,21 @@ export async function runKit(
   // completed. A look between the two sees a report that is still open. Such a report counts as a
   // run that stopped early only once it has stayed open for a while.
   let openSince: number | null = null;
+  let tabId: number | null = null;
+  let muted: boolean | null = null;
+  let stopPressed = false;
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (options.stopAfterMs !== undefined && !stopPressed && Date.now() - started >= options.stopAfterMs) {
+      stopPressed = true;
+      await session.panel.click('#stop');
+    }
     const stored = await readStorage(session);
+    if (typeof stored.run?.tabId === 'number') {
+      tabId = stored.run.tabId;
+      const now = await tabMuted(session, tabId);
+      if (now !== null) muted = (muted ?? true) && now;
+    }
     const phase = stored.run?.phase ?? (stored.report?.run.completed ? 'done' : 'none');
     if (phase !== lastPhase) {
       options.log?.(`  ${String(Math.round((Date.now() - started) / 1000)).padStart(3)}s  ${phase}`);
@@ -153,11 +187,21 @@ export async function runKit(
     const finished = completed || stoppedEarly;
     const timedOut = Date.now() - started > timeoutMs;
     if (finished || timedOut) {
+      // The kit closes the run's tab right after it has closed the report.
+      let closed: boolean | null = null;
+      if (tabId !== null && finished) {
+        for (let waited = 0; waited <= 5000 && closed !== true; waited += 250) {
+          closed = (await tabMuted(session, tabId)) === null;
+          if (!closed) await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
       return {
         report: stored.report,
         runStateLeft: stored.run !== undefined,
         timedOut: timedOut && !finished,
         seconds: Math.round((Date.now() - started) / 1000),
+        tabMuted: muted,
+        tabClosed: closed,
       };
     }
   }
@@ -171,8 +215,11 @@ export interface KitPageState {
   kitPageInFront: boolean;
 }
 
-/** What the owner sees on the kit's page once a run is over. Waits a moment for the page to catch up. */
-export async function kitPageState(session: KitSession): Promise<KitPageState> {
+/**
+ * What the owner sees on the kit's page once a run is over. Waits a moment for the page to catch up:
+ * until it shows a finished run in front, or, with `headline`, until its status starts with that.
+ */
+export async function kitPageState(session: KitSession, headline?: string): Promise<KitPageState> {
   const read = async (): Promise<KitPageState> => ({
     headline: (await session.panel.textContent('#status strong')) ?? '',
     downloadDisabled: await session.panel.isDisabled('#download'),
@@ -182,10 +229,13 @@ export async function kitPageState(session: KitSession): Promise<KitPageState> {
       return own !== undefined && own === front;
     }),
   });
+  const settled = (state: KitPageState): boolean =>
+    headline === undefined
+      ? state.kitPageInFront && state.headline.startsWith('Finished')
+      : state.headline.startsWith(headline);
   let state = await read();
-  for (let waited = 0; waited < 5000 && !(state.kitPageInFront && state.headline.startsWith('Finished'));) {
+  for (let waited = 0; waited < 5000 && !settled(state); waited += 250) {
     await new Promise((resolve) => setTimeout(resolve, 250));
-    waited += 250;
     state = await read();
   }
   return state;

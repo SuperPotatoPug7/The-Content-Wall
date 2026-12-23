@@ -1,10 +1,10 @@
 /**
  * Capture kit, background worker.
  *
- * It starts a run in a new tab, tells a content script which tab it is in, opens the kit's page,
- * watches over the run (a step that cannot finish is given up), and (lab build only) switches the
- * redirect rules and keeps a log of which rule matched. It makes no network request and reads no
- * page.
+ * It starts a run in a new, muted tab, tells a content script which tab it is in, opens the kit's
+ * page, watches over the run (a step that cannot finish is given up), closes the run's tab when the
+ * run is over, and (lab build only) switches the redirect rules and keeps a log of which rule
+ * matched. It makes no network request and reads no page.
  */
 import {
   idsPagePath,
@@ -36,6 +36,9 @@ async function startRun(
   // content script already finds its instructions.
   const tab = await chrome.tabs.create({ url: 'about:blank', active: true });
   const tabId = tab.id ?? null;
+  // The videos of a run are there to be measured, not heard. Muting the tab is the browser's own
+  // switch: the page and its player are not told, and no YouTube setting changes.
+  if (tabId !== null) await chrome.tabs.update(tabId, { muted: true }).catch(() => undefined);
   const run: RunState = {
     id: crypto.randomUUID(),
     mode: request.mode,
@@ -81,20 +84,37 @@ async function editReport(edit: (report: KitReport) => void): Promise<void> {
   await chrome.storage.local.set({ [STORAGE.report]: report });
 }
 
+/**
+ * The run's tab is the kit's own: it opened it, and it closes it when the run is over. Otherwise the
+ * last video would go on playing there, and would go on counting as watched.
+ */
+async function closeRunTab(tabId: number | null | undefined): Promise<void> {
+  if (typeof tabId === 'number') await chrome.tabs.remove(tabId).catch(() => undefined);
+}
+
 /** Ends the run from here: the private run state is deleted first, then the report is closed. */
-async function endRun(): Promise<void> {
+async function endRun(tabId: number | null): Promise<void> {
   await chrome.storage.local.remove(STORAGE.run);
   await chrome.alarms.clear(WATCHDOG);
   await editReport((report) => {
     report.run.completed = true;
   });
   await openPanel();
+  await closeRunTab(tabId);
+}
+
+/** The "Stop" button: the run ends where it is. What it collected stays, as a report that is not completed. */
+async function stopRun(): Promise<void> {
+  const run = await loadRun();
+  await chrome.storage.local.remove(STORAGE.run);
+  await chrome.alarms.clear(WATCHDOG);
+  await closeRunTab(run?.tabId);
 }
 
 async function skipPhase(run: RunState, why: string): Promise<void> {
   await editReport((report) => void report.errors.push(`${run.phase}: given up, ${why}`));
   const next = nextPhase(run.phase);
-  if (next === 'done' || run.tabId === null) return endRun();
+  if (next === 'done' || run.tabId === null) return endRun(run.tabId);
   const moved: RunState = {
     ...run,
     phase: next,
@@ -215,8 +235,11 @@ chrome.runtime.onMessage.addListener((message: BackgroundRequest, sender, sendRe
       return answer(
         logQueue.then(async () => (await chrome.storage.local.get(STORAGE.ruleLog))[STORAGE.ruleLog] ?? []),
       );
-    case 'open-panel':
-      return answer(openPanel());
+    case 'run-finished':
+      // The kit's page comes to the front first, so that closing the run's tab does not show another one.
+      return answer(openPanel().then(() => closeRunTab(sender.tab?.id)));
+    case 'stop-run':
+      return answer(stopRun());
     default:
       return false;
   }

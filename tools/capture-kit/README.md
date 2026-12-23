@@ -38,7 +38,9 @@ when it is stopped, and when its tab is closed. They are never written to the re
 
 ## What a run does
 
-One run takes two to five minutes in a tab that stays in front.
+One run takes two to five minutes in a tab that stays in front. The kit opens that tab itself and
+mutes it. When the run is over, or is stopped, it closes the tab again, so that nothing goes on
+playing there, and brings its own page to the front.
 
 1. Opens the YouTube home page. Reads its page data. Presses the guide button once to see the other
    form of the guide (wide or narrow), and presses it again to put the guide back. Presses "show
@@ -84,8 +86,8 @@ npm run kit:build          # writes dist/capture-kit (owner build) and dist/capt
 
 1. Open `chrome://extensions`, switch on "Developer mode", choose "Load unpacked" and pick the
    `dist/capture-kit` folder. The kit's page opens.
-2. Read the page, then press "Start capture". Leave the new tab in front until the kit's page comes
-   back and says it has finished.
+2. Read the page, then press "Start capture". Leave the new tab in front until the kit closes it
+   and its own page comes back and says it has finished.
 3. Read the report on that page. Press "Download report".
 4. Remove the kit on `chrome://extensions`.
 
@@ -120,16 +122,17 @@ npm run kit:selftest
 runs the whole kit in headless Chromium against a local stand-in for YouTube
 (`selftest/mock-youtube.ts`). The stand-in's pages are filled with planted "private" values. The
 test passes only if the run completes, finds what the stand-in holds, and the report contains none
-of the planted values. It makes four runs: the lab build signed out in a browser without history
+of the planted values. It makes five runs: the lab build signed out in a browser without history
 (an empty home page, so the run searches), followed by the redirect-rule probe; the owner build
 signed in, with Shorts on the home page; the owner build signed out, with Shorts on the home page;
-and the owner build on a network whose watch pages are redirected to another site, where the run
-has to give steps up and carry on.
+the owner build on a network whose watch pages are redirected to another site, where the run has
+to give steps up and carry on; and a run that is ended with the "Stop" button. Every run also has
+to keep its tab muted and close it at the end.
 
 The owner build is driven the way the owner drives it. The test waits for the kit to open its own
 page, presses "Start capture", reads the status once the page has come back to the front, presses
 "Download report", and checks the downloaded file. `npm run kit:selftest -- --only redirected`
-makes one of the four runs alone.
+makes one of the five runs alone.
 
 ```
 npm run kit:live -- --owner

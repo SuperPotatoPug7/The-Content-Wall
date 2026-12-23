@@ -130,7 +130,10 @@ export type BackgroundRequest =
   | { type: 'start-run'; mode: RunMode; bench?: BenchPlan; skip?: Phase[] }
   | { type: 'rules'; enable: boolean }
   | { type: 'rule-log' }
-  | { type: 'open-panel' };
+  /** From the run's own tab: the last step is done. */
+  | { type: 'run-finished' }
+  /** From the kit's page: the "Stop" button. */
+  | { type: 'stop-run' };
 
 export const STORAGE = { run: 'run', report: 'report', ruleLog: 'ruleLog' } as const;
 

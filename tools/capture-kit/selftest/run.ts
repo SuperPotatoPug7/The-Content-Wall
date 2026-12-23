@@ -7,10 +7,10 @@
  * The mock's pages are full of planted "private" values. The test passes only if the kit's run
  * completes, finds what the mock holds, and the report contains none of the planted values.
  *
- * Four runs: the lab build signed out in a browser without history (empty home page, so the run
+ * Five runs: the lab build signed out in a browser without history (empty home page, so the run
  * searches; then the redirect-rule probe), the owner build signed in (a home page with Shorts), the
- * owner build signed out, and the owner build on a network whose watch pages are redirected to
- * another site.
+ * owner build signed out, the owner build on a network whose watch pages are redirected to another
+ * site, and a run that is ended with the "Stop" button.
  *
  * The owner build is driven the way the owner drives it: the run starts with the "Start capture"
  * button on the kit's page, and the report is the file that "Download report" hands out.
@@ -77,6 +77,8 @@ interface Scenario {
   watchRedirect: boolean;
   /** Probe the redirect rules afterwards (lab build). */
   routing: boolean;
+  /** Press "Stop" this long after the start. The run then ends early and its report stays open. */
+  stopAfterMs?: number;
 }
 
 const GIVEN_UP: readonly string[] = ['watch-short', 'cold-short', 'cold-long'];
@@ -414,17 +416,30 @@ function checkProbe(
     );
 }
 
+const FINISHED = 'Finished. The report passed its final check.';
+const STOPPED = 'The last run stopped before the end. What it collected is below.';
+
 /** The owner's way through the kit's page after a run: read the status, download the report. */
 async function checkKitPage(scenario: Scenario, session: KitSession, report: KitReport): Promise<void> {
   const name = scenario.name;
-  const page = await kitPageState(session);
-  check(
-    name,
-    'the kit page says the report passed its final check',
-    page.headline === 'Finished. The report passed its final check.',
-    page.headline.slice(0, 80),
-  );
-  check(name, 'the kit page came to the front when the run ended', page.kitPageInFront);
+  const stopped = scenario.stopAfterMs !== undefined;
+  const page = await kitPageState(session, stopped ? STOPPED : undefined);
+  if (stopped) {
+    check(
+      name,
+      'the kit page says the run stopped early',
+      page.headline === STOPPED,
+      page.headline.slice(0, 80),
+    );
+  } else {
+    check(
+      name,
+      'the kit page says the report passed its final check',
+      page.headline === FINISHED,
+      page.headline.slice(0, 80),
+    );
+    check(name, 'the kit page came to the front when the run ended', page.kitPageInFront);
+  }
   check(name, 'the download button is on', !page.downloadDisabled);
   if (page.downloadDisabled) return;
   const file = await downloadReport(session).catch((error: unknown) => String(error).slice(0, 120));
@@ -460,6 +475,7 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
       log: console.log,
       timeoutMs: 300_000,
       pressStart: mode === 'owner',
+      ...(scenario.stopAfterMs === undefined ? {} : { stopAfterMs: scenario.stopAfterMs }),
     });
     console.log(`${name}: ${result.timedOut ? 'timed out' : 'finished'} after ${result.seconds}s`);
     if (process.env.KIT_SELFTEST_OUT !== undefined && result.report !== undefined) {
@@ -472,8 +488,24 @@ async function run(scenario: Scenario, extensionDir: string): Promise<void> {
     }
     check(name, 'the run ended in time', !result.timedOut);
     check(name, 'the private run state was deleted', !result.runStateLeft);
-    checkReport(scenario, result.report);
+    check(name, "the run's tab was muted throughout", result.tabMuted === true, String(result.tabMuted));
+    check(
+      name,
+      "the run's tab was closed when the run ended",
+      result.tabClosed === true,
+      String(result.tabClosed),
+    );
     check(name, 'the build decides the mode of the run', result.report?.run.mode === mode);
+    if (scenario.stopAfterMs !== undefined) {
+      // A stopped run: nothing is expected of its content, only that it ended cleanly and leaks nothing.
+      check(name, 'there is a report', result.report !== undefined);
+      check(name, 'the report is not marked completed', result.report?.run.completed === false);
+      const leaks = leaksIn(JSON.stringify(result.report ?? null));
+      check(name, 'no planted value in the report', leaks.length === 0, leaks.join(', '));
+      if (result.report !== undefined) await checkKitPage(scenario, session, result.report);
+      return;
+    }
+    checkReport(scenario, result.report);
     if (mode === 'owner' && result.report !== undefined) await checkKitPage(scenario, session, result.report);
     // The "other site" of a redirected watch page is this mock as well.
     const allowed = [
@@ -593,6 +625,16 @@ const SCENARIOS: readonly Scenario[] = [
     guide: 'wide',
     watchRedirect: true,
     routing: false,
+  },
+  {
+    name: 'stopped with the Stop button, owner build',
+    mode: 'owner',
+    session: 'logged-in',
+    feed: true,
+    guide: 'classic',
+    watchRedirect: false,
+    routing: false,
+    stopAfterMs: 12_000,
   },
 ];
 

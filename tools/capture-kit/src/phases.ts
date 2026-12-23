@@ -1281,7 +1281,8 @@ async function finish(): Promise<void> {
   await updateReport((report) => {
     report.run.completed = true;
   });
-  await chrome.runtime.sendMessage({ type: 'open-panel' }).catch(() => undefined);
+  // The background worker brings the kit's page to the front and closes this tab.
+  await chrome.runtime.sendMessage({ type: 'run-finished' }).catch(() => undefined);
 }
 
 /** Runs phases from `initial.phase` until the run ends or a phase asks for a new document. */
