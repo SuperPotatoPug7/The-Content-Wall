@@ -337,6 +337,7 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
         true,
       );
     else is('cold-short: no control case signed in', s['cold-short']?.advanceWithoutLoop, undefined);
+    is('cold-short: the loop test is not repeated once it has run', s['cold-short']?.loop, undefined);
     // With the feed the first ordinary video has an ad. From the search the first has none, and a
     // signed-out run then opens another one, which has.
     const hunted = !scenario.feed && scenario.session === 'logged-out';

@@ -24,6 +24,7 @@ import {
 import {
   assertCurrent,
   describeError,
+  loadReport,
   localDate,
   marker,
   note,
@@ -36,7 +37,7 @@ import {
   until,
   updateReport,
 } from './env.ts';
-import { guarded, RawStrings } from './guard.ts';
+import { guardedParts, isRefusal, RawStrings } from './guard.ts';
 import {
   AD_HUNT_LIMIT,
   LAB_BENCH,
@@ -130,6 +131,9 @@ async function save(key: string, step: StepResult): Promise<void> {
   });
 }
 
+/** For the report: says that the guard refused a sample, next to whatever else was learned about it. */
+const refusedSample = (sample: unknown): { sample?: unknown } => (isRefusal(sample) ? { sample } : {});
+
 /** Wraps sanitised data as a named fixture. Without a known session a fixture cannot be labelled, so none is made. */
 function fixture(
   step: StepResult,
@@ -138,7 +142,7 @@ function fixture(
   data: unknown,
 ): void {
   if (session === null || data === null || data === undefined || typeof data !== 'object') return;
-  if ('refusedByGuard' in (data as object)) return;
+  if (isRefusal(data)) return;
   step.fixtures.push({
     name: `${pageLabel}.${session}.${kind}`,
     header: { kind, page: pageLabel, captureDate: localDate(), session, sanitizerVersion: SANITIZER_VERSION },
@@ -171,9 +175,7 @@ async function capturePageData(
     return { shortIds: [], longIds: [] };
   }
   fixture(step, 'initial-data', label, answer.export?.fixture);
-  step.spikes.pageData = answer.export?.refusedByGuard
-    ? { refusedByGuard: answer.export.refusedByGuard }
-    : { present: true, ...answer.export?.shape };
+  step.spikes.pageData = { present: true, ...answer.export?.shape, ...refusedSample(answer.export?.fixture) };
   return answer.private ?? { shortIds: [], longIds: [] };
 }
 
@@ -194,9 +196,7 @@ async function capturePlayer(
     return;
   }
   if (withFixture) fixture(step, 'player-response', label, answer.export?.fixture);
-  step.spikes.player = answer.export?.refusedByGuard
-    ? { refusedByGuard: answer.export.refusedByGuard }
-    : answer.export?.shape;
+  step.spikes.player = { ...answer.export?.shape, ...refusedSample(answer.export?.fixture) };
 }
 
 interface PlaybackWait {
@@ -281,6 +281,7 @@ async function captureTimeline(
       ...(nav.shape ? { shape: nav.shape } : {}),
       ...(nav.keys ? { keys: nav.keys } : {}),
       ...(nav.refusedByGuard ? { refusedByGuard: nav.refusedByGuard } : {}),
+      ...refusedSample(nav.fixture),
     });
     if (
       withFixtures &&
@@ -347,7 +348,8 @@ function captureDom(
 ): void {
   const pageStrings = new RawStrings();
   recordPageStrings(root ?? document.body, pageStrings);
-  const exported = guarded(
+  // Each part is guarded on its own, so a refusal of one count does not cost the skeleton, or the other way round.
+  const { skeleton, ...rest } = guardedParts(
     {
       skeleton: sanitizeTree(root, kept) ?? null,
       probe: probe(document),
@@ -357,13 +359,12 @@ function captureDom(
     pageStrings,
     realIds,
   );
-  if ('refusedByGuard' in exported) {
-    step.spikes.dom = exported;
-    return;
-  }
-  if (withFixture) fixture(step, 'dom', label, exported.skeleton);
-  const { skeleton: _skeleton, ...rest } = exported;
-  step.spikes.dom = withFixture ? rest : { ...rest, sampleLeftOut: true };
+  if (withFixture) fixture(step, 'dom', label, skeleton);
+  step.spikes.dom = {
+    ...rest,
+    ...refusedSample(skeleton),
+    ...(withFixture ? {} : { sampleLeftOut: true }),
+  };
 }
 
 /** The buttons of a shelf that are not part of an item, each with three ancestors: where "show more" lives. */
@@ -636,7 +637,7 @@ async function guideProbe(step: StepResult): Promise<void> {
     (states.find((state) => state[displayed] > 0 && state[tree] !== null) ??
       states.find((state) => state[tree] !== null))?.[tree] ?? null;
   const withoutTrees = ({ expandedTree: _expanded, miniTree: _mini, ...rest }: Info): Info => rest;
-  const exported = guarded(
+  const { expandedTree, miniTree, ...rest } = guardedParts(
     {
       expandedTree: pick('expandedTree', 'expandedDisplayed'),
       miniTree: pick('miniTree', 'miniDisplayed'),
@@ -648,14 +649,13 @@ async function guideProbe(step: StepResult): Promise<void> {
     },
     pageStrings,
   );
-  if ('refusedByGuard' in exported) {
-    step.spikes.guide = exported;
-    return;
-  }
-  fixture(step, 'dom', 'guide-expanded', exported.expandedTree);
-  fixture(step, 'dom', 'guide-mini', exported.miniTree);
-  const { expandedTree: _expanded, miniTree: _mini, ...rest } = exported;
-  step.spikes.guide = rest;
+  fixture(step, 'dom', 'guide-expanded', expandedTree);
+  fixture(step, 'dom', 'guide-mini', miniTree);
+  step.spikes.guide = {
+    ...rest,
+    ...(isRefusal(expandedTree) ? { expandedSample: expandedTree } : {}),
+    ...(isRefusal(miniTree) ? { miniSample: miniTree } : {}),
+  };
 }
 
 /** Decision D5: both duration sources, from this content script, with the page's own client context. */
@@ -806,6 +806,9 @@ async function advanceControl(): Promise<unknown> {
   if (video === null || !Number.isFinite(video.duration) || video.duration < 5)
     return { skipped: 'no-video' };
   const info = await rpc<Info>('page-info');
+  // Never while an ad is on: moving to the end of the video would skip it.
+  if ((await rpc<Info>('status')).adNow)
+    return { skipped: 'ad-showing', autoplayToggle: info.autoplayToggle };
   const navStartsBefore = seen.navStarts;
   let ended = 0;
   const listener = (): void => {
@@ -1191,6 +1194,13 @@ async function coldShort(run: RunState): Promise<Outcome> {
   await capturePlayer(step, 'watch-short-unmarked', 'page');
   step.spikes.navigationsNobodyAskedFor = seen.navStarts;
   await save('cold-short', step);
+  // The loop test belongs to the first Short. If an ad or a slow start kept it from running there, it runs here.
+  const first = (await loadReport()).spikes['watch-short'] as { loop?: { wrapped?: unknown } } | undefined;
+  if (typeof first?.loop?.wrapped !== 'boolean') {
+    const loop: StepResult = { fixtures: [], spikes: {} };
+    loop.spikes.loop = await loopTest(6000).catch((error: unknown) => ({ error: describeError(error) }));
+    await save('cold-short', loop);
+  }
   if (run.mode === 'lab' || session === 'logged-out') {
     const control: StepResult = { fixtures: [], spikes: {} };
     control.spikes.advanceWithoutLoop = await advanceControl().catch((error: unknown) => ({

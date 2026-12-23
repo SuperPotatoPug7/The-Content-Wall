@@ -19,7 +19,7 @@ import { isGuideShortsEntry, isVideoId, SELECTORS } from '../../../src/yt/adapte
 import { createContext, sanitize } from '../../sanitizer/sanitize.ts';
 import { keepEnum } from '../../sanitizer/synth.ts';
 import { describeElement, isOnScreen } from './domtools.ts';
-import { guarded, RawStrings } from './guard.ts';
+import { guarded, guardedParts, RawStrings } from './guard.ts';
 import { CHANNEL, type MainOp, type MainRequest, type MainResponse } from './protocol.ts';
 import {
   describeLengthFields,
@@ -346,7 +346,7 @@ async function initialData(args: Obj): Promise<unknown> {
   };
   return {
     present: true,
-    export: guarded(exported, seen, [...shortIds, ...longIds]),
+    export: guardedParts(exported, seen, [...shortIds, ...longIds]),
     // PRIVATE: needed to navigate and to benchmark. Never written to the report.
     private: { shortIds, longIds },
   };
@@ -377,7 +377,7 @@ async function playerResponse(args: Obj): Promise<unknown> {
     fixture: sanitize('player-response', raw, createContext()) ?? null,
     shape: { ...describePlayerResponse(raw), idMatchesUrl: typeof id === 'string' && id === urlId },
   };
-  return { present: true, export: guarded(exported, seen, isVideoId(id) ? [id] : []) };
+  return { present: true, export: guardedParts(exported, seen, isVideoId(id) ? [id] : []) };
 }
 
 function describeNav(nav: NavRecord): unknown {
@@ -409,9 +409,6 @@ function describeNav(nav: NavRecord): unknown {
   const seen = new RawStrings();
   seen.addDocument(detail);
   const exported = {
-    type: nav.type,
-    t: nav.t,
-    hasPlayer: nav.hasPlayer,
     fixture: sanitize('nav-detail', detail, createContext()) ?? null,
     shape: {
       keys: keyTree(detail, 2),
@@ -425,11 +422,13 @@ function describeNav(nav: NavRecord): unknown {
       pageData: isObj(data) ? describeShortsData(data) : null,
     },
   };
-  const result = guarded(exported, seen, [...ids, ...shortIdsIn(data), ...longIdsIn(data)]);
-  // A refusal still says when the event happened; it says nothing else.
-  return 'refusedByGuard' in result
-    ? { type: nav.type, t: nav.t, hasPlayer: nav.hasPlayer, refusedByGuard: result.refusedByGuard }
-    : result;
+  // The sample and the shape are guarded apart: a refusal of one still leaves the other, and when the event happened.
+  return {
+    type: nav.type,
+    t: nav.t,
+    hasPlayer: nav.hasPlayer,
+    ...guardedParts(exported, seen, [...ids, ...shortIdsIn(data), ...longIdsIn(data)]),
+  };
 }
 
 function timeline(args: Obj): unknown {

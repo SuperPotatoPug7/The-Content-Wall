@@ -138,12 +138,35 @@ export function guardExport(
   return { ok: reasons.length === 0, reasons };
 }
 
-/** Returns the value when the guard passes, and a marker saying which rule refused it otherwise. */
-export function guarded<T>(
-  exported: T,
+export interface Refusal {
+  refusedByGuard: string[];
+}
+
+export const isRefusal = (value: unknown): value is Refusal =>
+  typeof value === 'object' && value !== null && 'refusedByGuard' in value;
+
+/**
+ * Guards the parts of an export one by one, each as strictly as the whole would be, so that a
+ * refusal costs the part that caused it and not the parts next to it. A refused part is replaced
+ * by the marker that names the rule.
+ */
+export function guardedParts<T extends Record<string, unknown>>(
+  parts: T,
   raw: RawStrings | null,
   realIds: Iterable<string> = [],
-): T | { refusedByGuard: string[] } {
+): { [K in keyof T]: T[K] | Refusal } {
+  const ids = [...realIds];
+  const out: Record<string, unknown> = {};
+  for (const [name, part] of Object.entries(parts)) out[name] = guarded({ [name]: part }, raw, ids);
+  for (const name of Object.keys(parts)) {
+    const checked = out[name];
+    out[name] = isRefusal(checked) ? checked : parts[name];
+  }
+  return out as { [K in keyof T]: T[K] | Refusal };
+}
+
+/** Returns the value when the guard passes, and a marker saying which rule refused it otherwise. */
+export function guarded<T>(exported: T, raw: RawStrings | null, realIds: Iterable<string> = []): T | Refusal {
   const verdict = guardExport(exported, raw, realIds);
   return verdict.ok ? exported : { refusedByGuard: verdict.reasons };
 }

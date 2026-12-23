@@ -3,8 +3,10 @@ import { createContext, sanitize } from '../tools/sanitizer/sanitize.ts';
 import { distribution, pool } from '../tools/capture-kit/src/bench.ts';
 import {
   guarded,
+  guardedParts,
   guardExport,
   isContentString,
+  isRefusal,
   RawStrings,
   standsAlone,
 } from '../tools/capture-kit/src/guard.ts';
@@ -131,6 +133,30 @@ describe('export guard', () => {
     const refused = guarded({ bad: PLANTED.email }, null);
     expect(refused).toHaveProperty('refusedByGuard');
     expect(leaks(refused)).toEqual([]);
+  });
+
+  it('guards the parts of an export one by one: a refusal costs only the part that caused it', () => {
+    const raw = rawHomeInitialData();
+    const seen = new RawStrings();
+    seen.addDocument(raw);
+    const fixture = sanitize('initial-data', raw, createContext());
+    const clean = guardedParts({ fixture, shape: describeShortsData(raw), count: 3 }, seen, shortIdsIn(raw));
+    expect(clean).toEqual({ fixture, shape: describeShortsData(raw), count: 3 });
+
+    const parts = guardedParts(
+      { fixture, shape: { note: `seen: ${CANARY} title 3` }, ids: [rawId(2)], [PLANTED.email]: 1 },
+      seen,
+      shortIdsIn(raw),
+    );
+    expect(parts.fixture).toEqual(fixture);
+    expect(parts.shape).toEqual({ refusedByGuard: ['page-string x1'] });
+    // A real id is caught twice over: as an id of the run, and as a string that was on the page.
+    expect(parts.ids).toEqual({ refusedByGuard: ['real-video-id x1', 'page-string x1'] });
+    // A part is refused for its name as well as for its value.
+    expect(isRefusal(parts[PLANTED.email])).toBe(true);
+    expect(isRefusal(parts.fixture)).toBe(false);
+    expect(JSON.stringify(Object.values(parts))).not.toContain(CANARY);
+    expect(JSON.stringify(Object.values(parts))).not.toMatch(/RAW-vid/);
   });
 });
 
