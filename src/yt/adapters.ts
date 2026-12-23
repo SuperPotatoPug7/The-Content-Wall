@@ -258,24 +258,28 @@ export function watchPath(videoId: string, origin: Origin): string {
   return `/watch?v=${videoId}&${MARKER_PARAM}=${origin}`;
 }
 
-/** Removes the origin marker from a query string and keeps every other byte of it. */
-export function stripMarker(search: string): { search: string; origin: Origin | null } {
+/**
+ * Removes the origin marker from a query string and keeps every other byte of it. A query without
+ * a marker is returned exactly as it came. `marked` says whether there was one to remove.
+ */
+export function stripMarker(search: string): { search: string; origin: Origin | null; marked: boolean } {
   let origin: Origin | null = null;
-  let seen = false;
+  let marked = false;
   const kept = search
     .replace(/^\?/, '')
     .split('&')
     .filter((part) => {
       if (part !== MARKER_PARAM && !part.startsWith(`${MARKER_PARAM}=`)) return true;
-      if (!seen) {
-        seen = true; // only the first marker counts (section 4.1)
+      if (!marked) {
+        marked = true; // only the first marker counts (section 4.1)
         const value = part.slice(MARKER_PARAM.length + 1);
         if (value === 'shorts' || value === 'wall') origin = value;
       }
       return false;
     });
-  const joined = kept.filter((part) => part.length > 0).join('&');
-  return { search: joined.length > 0 ? `?${joined}` : '', origin };
+  if (!marked) return { search, origin: null, marked: false };
+  const joined = kept.join('&');
+  return { search: joined.length > 0 ? `?${joined}` : '', origin, marked: true };
 }
 
 // ---------------------------------------------------------------------------------------------

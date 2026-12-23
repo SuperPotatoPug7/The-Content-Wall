@@ -3,7 +3,8 @@
  *
  * A shape report holds names of keys, counts and booleans, never a value. Key names are YouTube's
  * own code, but a map keyed by an id would turn an id into a "key", so a key is reported only when
- * it looks like an identifier made of letters; anything else is shown as `?`.
+ * it looks like an identifier: letters, or letters with a few digits and not the length of an id.
+ * Anything else is shown as `?`.
  */
 import { findAll } from '../../../src/shared/parse/findAll.ts';
 import { keepEnum, VIDEO_ID_SHAPE } from '../../sanitizer/synth.ts';
@@ -13,7 +14,14 @@ const isObj = (value: unknown): value is Obj =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const SAFE_KEY = /^[a-z][A-Za-z]{1,59}$/;
-export const safeKey = (key: string): string => (SAFE_KEY.test(key) ? key : '?');
+/** A name with a few digits in it, such as `html5` or `a11y`. Never the length of a video or channel id. */
+const SAFE_KEY_WITH_DIGITS = /^[a-z][A-Za-z0-9]{1,39}$/;
+export function safeKey(key: string): string {
+  if (SAFE_KEY.test(key)) return key;
+  const digits = key.replace(/[^0-9]/g, '').length;
+  const idLength = key.length === 11 || key.length === 22 || key.length === 24;
+  return SAFE_KEY_WITH_DIGITS.test(key) && digits <= 3 && !idLength ? key : '?';
+}
 export const safeKeys = (keys: readonly string[]): string[] => [...new Set(keys.map(safeKey))].sort();
 
 function dig(value: unknown, path: readonly string[]): unknown {

@@ -33,3 +33,19 @@ jobs:
       - run: npm test
       - name: Build the capture kit
         run: npm run kit:build
+
+  # The capture kit handles private data, so its leak test runs on every change: the whole kit in a
+  # real browser against a stand-in for YouTube whose pages are full of planted values.
+  kit-selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Capture kit self-test
+        run: npm run kit:selftest

@@ -1,0 +1,227 @@
+/**
+ * The lab's signed-out run on live YouTube: the capture kit (lab build) in a throwaway Chromium
+ * profile, then the redirect-rule probe.
+ *
+ *   npm run kit:live                 # everything
+ *   npm run kit:live -- --no-kit     # routing probe only
+ *   npm run kit:live -- --no-routing --skip cold-short,cold-long
+ *
+ * Output goes to .captures/live/ (ignored by git): `report.json` is the kit's sanitised report,
+ * `lab.json` holds the probe results and a tally of failed requests by kind of host. Nothing else
+ * is written: no page, no response body, no id. The one real id this script handles, the Short it
+ * probes the rules with, is read from the signed-out home page and kept in memory.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { buildCaptureKit } from '../../../scripts/build-capture-kit.ts';
+import { checkFixtureText } from '../../sanitizer/check.ts';
+import { serializeFixture } from '../../sanitizer/fixture.ts';
+import { guardExport } from '../src/guard.ts';
+import { PHASES, type Phase } from '../src/protocol.ts';
+import { urlShape } from '../src/urlshape.ts';
+import { launchKit, probeUrl, runKit, setRules, type KitSession, type ProbeResult } from './session.ts';
+
+const { values } = parseArgs({
+  options: {
+    skip: { type: 'string', default: '' },
+    'no-kit': { type: 'boolean', default: false },
+    'no-routing': { type: 'boolean', default: false },
+    out: { type: 'string' },
+    'ignore-https-errors': { type: 'boolean', default: false },
+  },
+});
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
+const outDir = values.out ?? join(root, '.captures/live');
+mkdirSync(outDir, { recursive: true });
+
+/** A host reduced to its kind, so that the tally names no particular server. */
+function hostKind(raw: string): string {
+  try {
+    const host = new URL(raw).hostname;
+    if (['www.youtube.com', 'youtube.com', 'm.youtube.com'].includes(host)) return host;
+    for (const suffix of [
+      'googlevideo.com',
+      'ytimg.com',
+      'ggpht.com',
+      'youtube.com',
+      'google.com',
+      'googleapis.com',
+      'gstatic.com',
+      'doubleclick.net',
+      'googlesyndication.com',
+      'youtube-nocookie.com',
+    ])
+      if (host === suffix || host.endsWith(`.${suffix}`)) return `*.${suffix}`;
+    return 'other';
+  } catch {
+    return 'unparseable';
+  }
+}
+
+function watchNetwork(session: KitSession): {
+  failed: Record<string, number>;
+  status: Record<string, number>;
+} {
+  const failed: Record<string, number> = {};
+  const status: Record<string, number> = {};
+  const bump = (tally: Record<string, number>, key: string): void => {
+    tally[key] = (tally[key] ?? 0) + 1;
+  };
+  session.context.on('requestfailed', (request) => {
+    const reason = (request.failure()?.errorText ?? 'unknown').replace(/[^A-Za-z_:.]/g, '').slice(0, 40);
+    bump(failed, `${hostKind(request.url())} ${request.resourceType()} ${reason}`);
+  });
+  session.context.on('response', (response) => {
+    if (response.status() >= 400)
+      bump(status, `${hostKind(response.url())} ${response.request().resourceType()} ${response.status()}`);
+  });
+  return { failed, status };
+}
+
+/** One Short from the signed-out home page, for the routing probe. Kept in memory. */
+async function findShortId(
+  session: KitSession,
+): Promise<{ id: string | null; landed: string; shortsLinks: number; signedIn: boolean | null }> {
+  const page = await session.context.newPage();
+  try {
+    await page.goto('https://www.youtube.com/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    await page
+      .waitForSelector('a[href^="/shorts/"]', { timeout: 20_000, state: 'attached' })
+      .catch(() => undefined);
+    return await page.evaluate(() => {
+      const hrefs = [...document.querySelectorAll('ytd-rich-shelf-renderer a[href^="/shorts/"]')].map(
+        (anchor) => anchor.getAttribute('href') ?? '',
+      );
+      const id =
+        hrefs
+          .map((href) => /^\/shorts\/([A-Za-z0-9_-]{11})$/.exec(href)?.[1])
+          .find((found) => found !== undefined) ?? null;
+      const signedIn = (window as unknown as { ytcfg?: { get?: (key: string) => unknown } }).ytcfg?.get?.(
+        'LOGGED_IN',
+      );
+      return {
+        id,
+        landed: location.href,
+        shortsLinks: hrefs.length,
+        signedIn: typeof signedIn === 'boolean' ? signedIn : null,
+      };
+    });
+  } finally {
+    await page.close();
+  }
+}
+
+const lab: Record<string, unknown> = { date: new Date().toISOString().slice(0, 10) };
+const built = await buildCaptureKit();
+const session = await launchKit({
+  extensionDir: built.lab,
+  ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}),
+  ignoreHTTPSErrors: values['ignore-https-errors'],
+});
+const network = watchNetwork(session);
+lab.browser = session.context.browser()?.version() ?? null;
+
+try {
+  if (!values['no-kit']) {
+    const skip = values.skip
+      .split(',')
+      .filter((name): name is Phase => (PHASES as readonly string[]).includes(name));
+    console.log('Running the kit on live YouTube (signed out, lab build)');
+    const result = await runKit(session, 'lab', { skip, log: console.log, timeoutMs: 600_000 });
+    console.log(`${result.timedOut ? 'Timed out' : 'Finished'} after ${result.seconds}s`);
+    lab.run = { seconds: result.seconds, timedOut: result.timedOut, runStateLeft: result.runStateLeft };
+    if (result.report) {
+      const problems: string[] = [];
+      for (const fixture of result.report.fixtures) {
+        const found = checkFixtureText(serializeFixture({ _fixture: fixture.header, data: fixture.data }));
+        for (const problem of found.slice(0, 5))
+          problems.push(`${fixture.name}: ${problem.where}: ${problem.rule}`);
+      }
+      const { fixtures: _fixtures, ...rest } = result.report;
+      problems.push(...guardExport(rest, null).reasons.map((reason) => `report: ${reason}`));
+      lab.reportProblems = problems;
+      if (problems.length === 0) {
+        writeFileSync(join(outDir, 'report.json'), `${JSON.stringify(result.report, null, 2)}\n`);
+        console.log(
+          `Wrote ${join(outDir, 'report.json')}: ${result.report.fixtures.length} fixtures, session ${result.report.run.session}, ${result.report.errors.length} notes`,
+        );
+      } else {
+        // A report that fails the final check is not kept at all.
+        console.error(`The report failed its final check and was not written:\n  ${problems.join('\n  ')}`);
+      }
+    }
+  }
+
+  if (!values['no-routing']) {
+    console.log('Probing the redirect rules');
+    const found = await findShortId(session);
+    lab.home = {
+      landed: urlShape(found.landed),
+      shortsLinks: found.shortsLinks,
+      signedIn: found.signedIn,
+      shortFound: found.id !== null,
+    };
+    const id = found.id;
+    if (found.signedIn === true) {
+      console.error('The lab profile is signed in. Stopping: the lab run is a signed-out run.');
+    } else if (id === null) {
+      console.error('No Short was found on the home page, so the routing probe was skipped.');
+    } else {
+      // What YouTube answers by itself, before any rule: no browser, redirects not followed.
+      const direct: Record<string, unknown> = {};
+      for (const [name, url] of [
+        ['bare /shorts/{id}', `https://youtube.com/shorts/${id}`],
+        ['mobile /shorts/{id}', `https://m.youtube.com/shorts/${id}`],
+        ['www /shorts/{id}', `https://www.youtube.com/shorts/${id}`],
+        ['www /watch with marker', `https://www.youtube.com/watch?v=${id}&cw_src=shorts`],
+        ['bare /watch', `https://youtube.com/watch?v=${id}`],
+      ] as const) {
+        try {
+          const response = await session.context.request.get(url, { maxRedirects: 0, timeout: 30_000 });
+          const location = response.headers().location;
+          direct[name] = {
+            status: response.status(),
+            location: location === undefined ? null : urlShape(new URL(location, url).href),
+          };
+        } catch (error) {
+          direct[name] = { error: error instanceof Error ? error.name : 'Error' };
+        }
+      }
+      lab.direct = direct;
+
+      const probes: Record<string, ProbeResult | unknown> = {};
+      probes.rules = await setRules(session, true);
+      probes['shorts plain'] = await probeUrl(session, `https://www.youtube.com/shorts/${id}`, id);
+      probes['shorts with query'] = await probeUrl(
+        session,
+        `https://www.youtube.com/shorts/${id}?feature=share`,
+        id,
+      );
+      probes['shorts bare domain'] = await probeUrl(session, `https://youtube.com/shorts/${id}`, id);
+      probes['shorts mobile domain'] = await probeUrl(session, `https://m.youtube.com/shorts/${id}`, id);
+      probes['shorts root'] = await probeUrl(session, 'https://www.youtube.com/shorts/', null);
+      probes['shorts extra segment'] = await probeUrl(
+        session,
+        `https://www.youtube.com/shorts/${id}/extra`,
+        id,
+      );
+      probes['watch control'] = await probeUrl(session, `https://www.youtube.com/watch?v=${id}`, id);
+      // By now YouTube's own service worker may control the pages. Same request again.
+      probes['shorts plain, later'] = await probeUrl(session, `https://www.youtube.com/shorts/${id}`, id);
+      await setRules(session, false);
+      probes['shorts plain, rules off'] = await probeUrl(session, `https://www.youtube.com/shorts/${id}`, id);
+      lab.probes = probes;
+    }
+  }
+} finally {
+  lab.network = network;
+  lab.origins = [...new Set([...session.origins].map((origin) => hostKind(origin)))].sort();
+  const problems = guardExport(lab, null).reasons;
+  if (problems.length === 0) writeFileSync(join(outDir, 'lab.json'), `${JSON.stringify(lab, null, 2)}\n`);
+  else console.error(`lab.json was not written: ${problems.join(', ')}`);
+  await session.close();
+}
+console.log(`Done. Results are in ${outDir}`);

@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import { createContext, sanitize } from '../tools/sanitizer/sanitize.ts';
+import { distribution, pool } from '../tools/capture-kit/src/bench.ts';
+import { guarded, guardExport, isContentString, RawStrings } from '../tools/capture-kit/src/guard.ts';
+import {
+  describePlayerResponse,
+  describeShortsData,
+  keyChains,
+  keyTree,
+  longIdsIn,
+  safeKey,
+  shortIdsIn,
+} from '../tools/capture-kit/src/shape.ts';
+import { urlShape } from '../tools/capture-kit/src/urlshape.ts';
+import {
+  CANARY,
+  PLANTED,
+  plantedValues,
+  rawHomeInitialData,
+  rawId,
+  rawNavFinish,
+  rawPlayerResponse,
+  rawWatchNextData,
+} from './helpers/raw-samples.ts';
+
+const leaks = (value: unknown): string[] => {
+  const text = JSON.stringify(value);
+  return plantedValues().filter((planted) => text.includes(planted));
+};
+
+describe('export guard', () => {
+  it('tells content from code', () => {
+    for (const code of [
+      'YOUTUBE_SHORTS_BRAND_24',
+      'richShelfRenderer',
+      'ytd-rich-item-renderer',
+      '12:34',
+      '/shorts/',
+      'WEB_PAGE_TYPE_WATCH',
+    ])
+      expect(isContentString(code)).toBe(false);
+    for (const content of [`${CANARY} title 3`, 'A day in the mountains', rawId(1), PLANTED.email])
+      expect(isContentString(content)).toBe(true);
+    expect(isContentString('short')).toBe(false);
+  });
+
+  it('passes a sanitised capture of the page it came from', () => {
+    const raw = rawHomeInitialData();
+    const seen = new RawStrings();
+    seen.addDocument(raw);
+    expect(seen.size).toBeGreaterThan(50);
+    const exported = {
+      fixture: sanitize('initial-data', raw, createContext()),
+      shape: describeShortsData(raw),
+    };
+    expect(guardExport(exported, seen, shortIdsIn(raw))).toEqual({ ok: true, reasons: [] });
+  });
+
+  it('refuses an export that carries a string from the page, and names the rule only', () => {
+    const raw = rawHomeInitialData();
+    const seen = new RawStrings();
+    seen.addDocument(raw);
+    const verdict = guardExport({ note: `seen: ${CANARY} title 3` }, seen);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reasons).toEqual(['page-string x1']);
+    expect(JSON.stringify(verdict)).not.toContain(CANARY);
+  });
+
+  it('refuses a real id, even as a key', () => {
+    const id = rawId(4);
+    expect(guardExport({ ids: [id] }, null, [id]).reasons).toEqual(['real-video-id x1']);
+    expect(guardExport({ [id]: true }, null, [id]).reasons).toEqual(['real-video-id x1']);
+    expect(guardExport({ ids: ['CW-syn_001x'] }, null, [id]).ok).toBe(true);
+  });
+
+  it('refuses forbidden patterns without any page strings to compare', () => {
+    const verdict = guardExport({ a: PLANTED.email, b: PLANTED.apiKey, c: PLANTED.avatarUrl }, null);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.reasons.join(' ')).toMatch(/forbidden-pattern:email-address x1/);
+    expect(verdict.reasons.join(' ')).toMatch(/forbidden-pattern:google-api-key x1/);
+    expect(leaks(verdict)).toEqual([]);
+  });
+
+  it('replaces a refused export with the reasons', () => {
+    expect(guarded({ fine: 'richShelfRenderer' }, null)).toEqual({ fine: 'richShelfRenderer' });
+    const refused = guarded({ bad: PLANTED.email }, null);
+    expect(refused).toHaveProperty('refusedByGuard');
+    expect(leaks(refused)).toEqual([]);
+  });
+});
+
+describe('shape reports', () => {
+  it('describe the Shorts data of a page without any value from it', () => {
+    const shape = describeShortsData(rawHomeInitialData({ shelves: [9, 9] }));
+    expect(shape.lockups).toBe(18);
+    expect(shape.uniqueIds).toBe(18);
+    expect(shape.chains[0]?.count).toBe(18);
+    expect(shape.chains[0]?.chain).toMatch(
+      /richShelfRenderer\.contents\[\]\.richItemRenderer\.content\.shortsLockupViewModel$/,
+    );
+    expect(shape.shelves.filter((shelf) => shelf.iconType === 'YOUTUBE_SHORTS_BRAND_24')).toHaveLength(2);
+    expect(shape.lockupFields).toMatchObject({
+      id: 18,
+      title: 18,
+      views: 18,
+      thumbnailNested: 18,
+      thumbnailFlat: 0,
+    });
+    expect(shape.lockupKeys).toContain('menuOnTapA11yLabel');
+    expect(shape.durationLikeKeys).toEqual([]);
+    expect(leaks(shape)).toEqual([]);
+    expect(JSON.stringify(shape)).not.toMatch(/RAW-vid/);
+  });
+
+  it('notice a duration inside a lockup, should YouTube ever add one', () => {
+    const data = rawWatchNextData() as any;
+    const lockup =
+      data.contents.twoColumnWatchNextResults.secondaryResults.secondaryResults.results[2].reelShelfRenderer
+        .items[0].shortsLockupViewModel;
+    lockup.overlayMetadata.lengthText = { content: '0:21' };
+    expect(describeShortsData(data).durationLikeKeys).toEqual(['overlayMetadata.lengthText']);
+  });
+
+  it('describe a player response', () => {
+    const shape = describePlayerResponse(rawPlayerResponse({ id: 2, ads: true, vertical: true }));
+    expect(shape).toMatchObject({
+      present: true,
+      status: 'OK',
+      lengthSeconds: 'string',
+      shortsEligible: true,
+      firstFormatPortrait: true,
+      adPlacements: 1,
+      playerAds: 1,
+    });
+    expect(leaks(shape)).toEqual([]);
+    expect(describePlayerResponse(null).present).toBe(false);
+  });
+
+  it('list the ids that stay private, in page order', () => {
+    const home = rawHomeInitialData({ shelves: [3] });
+    expect(shortIdsIn(home)).toEqual([1, 2, 3].map(rawId));
+    expect(longIdsIn(home).slice(0, 3)).toEqual([60, 61, 62].map(rawId));
+    expect(longIdsIn(rawWatchNextData())).toEqual([80, 81, 82].map(rawId));
+  });
+
+  it('hide keys that could be ids', () => {
+    expect(safeKey('richShelfRenderer')).toBe('richShelfRenderer');
+    expect(safeKey('menuOnTapA11yLabel')).toBe('menuOnTapA11yLabel');
+    expect(safeKey('html5PlaybackOnesieConfig')).toBe('html5PlaybackOnesieConfig');
+    expect(safeKey('aB3dE6gH9jK')).toBe('?'); // eleven characters with digits: the shape of a video id
+    expect(safeKey(rawId(1))).toBe('?');
+    expect(safeKey('a1b2c3d4e5f6g7')).toBe('?');
+    expect(safeKey('UPPER')).toBe('?');
+    expect(safeKey('with space')).toBe('?');
+    expect(keyChains({ [rawId(1)]: { target: 1 } }, 'target')).toEqual([{ chain: '?.target', count: 1 }]);
+  });
+
+  it('show the key names of a navigation payload two levels deep', () => {
+    const tree = keyTree(rawNavFinish('watch'), 2) as Record<string, unknown>;
+    expect(Object.keys(tree).sort()).toEqual([
+      'endpoint',
+      'fromHistory',
+      'navigationDoneMs',
+      'pageType',
+      'response',
+    ]);
+    expect(tree.response).toMatchObject({ playerResponse: 'object', response: 'object', url: 'string' });
+    expect(leaks(tree)).toEqual([]);
+  });
+});
+
+describe('URL shapes', () => {
+  const id = rawId(1);
+  it('keep the host, the kind of path and the parameter names', () => {
+    expect(urlShape(`https://www.youtube.com/shorts/${id}`)).toBe('www.youtube.com/shorts/{id}');
+    expect(urlShape(`https://youtube.com/shorts/${id}/?si=${CANARY}&t=5`)).toBe(
+      'youtube.com/shorts/{id}?si&t',
+    );
+    expect(urlShape(`https://www.youtube.com/watch?v=${id}&cw_src=shorts`)).toBe(
+      'www.youtube.com/watch?v&cw_src',
+    );
+    expect(urlShape('https://www.youtube.com/shorts/')).toBe('www.youtube.com/shorts');
+    expect(urlShape(`https://www.youtube.com/shorts/${id}/extra`)).toBe('www.youtube.com/shorts/...');
+    expect(urlShape('https://www.youtube.com/')).toBe('www.youtube.com/');
+    expect(urlShape(`https://www.youtube.com/${PLANTED.handle}/videos`)).toBe('www.youtube.com/other');
+    expect(urlShape(`https://consent.example/${CANARY}?Weird-Name=1`)).toBe('other-host/other??');
+    expect(urlShape(`http://m.youtube.com/watch?v=${id}`)).toBe('http://m.youtube.com/watch?v');
+    expect(urlShape('chrome-extension://abcdef/panel.html')).toBe('chrome-extension:...');
+    expect(urlShape('not a url')).toBe('unparseable');
+  });
+
+  it('never carry an id or a value', () => {
+    const shapes = [
+      `https://www.youtube.com/shorts/${id}?si=${CANARY}`,
+      `https://www.youtube.com/watch?v=${id}`,
+    ].map(urlShape);
+    expect(JSON.stringify(shapes)).not.toMatch(/RAW-vid|CANARY/);
+  });
+});
+
+describe('benchmark helpers', () => {
+  it('run work with a concurrency limit and keep the order of results', async () => {
+    let running = 0;
+    let peak = 0;
+    const { results } = await pool([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return n * 2;
+    });
+    expect(results).toEqual([2, 4, 6, 8, 10, 12, 14]);
+    expect(peak).toBe(3);
+  });
+
+  it('summarise timings and ignore missing ones', () => {
+    expect(distribution([30, null, 10, 20, 40])).toEqual({ n: 4, min: 10, p50: 30, p90: 40, max: 40 });
+    expect(distribution([])).toEqual({ n: 0, min: null, p50: null, p90: null, max: null });
+  });
+});

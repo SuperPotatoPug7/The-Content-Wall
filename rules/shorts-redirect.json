@@ -1,0 +1,35 @@
+[
+  {
+    "id": 1,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": { "regexSubstitution": "https://www.youtube.com/watch?v=\\1&cw_src=shorts" }
+    },
+    "condition": {
+      "regexFilter": "^https://www\\.youtube\\.com/shorts/([A-Za-z0-9_-]{11})/?$",
+      "resourceTypes": ["main_frame", "xmlhttprequest"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 2,
+    "action": {
+      "type": "redirect",
+      "redirect": { "regexSubstitution": "https://www.youtube.com/watch?v=\\1&cw_src=shorts&\\2" }
+    },
+    "condition": {
+      "regexFilter": "^https://www\\.youtube\\.com/shorts/([A-Za-z0-9_-]{11})/?\\?(.*)$",
+      "resourceTypes": ["main_frame", "xmlhttprequest"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": { "type": "redirect", "redirect": { "url": "https://www.youtube.com/" } },
+    "condition": {
+      "regexFilter": "^https://www\\.youtube\\.com/shorts/?(\\?.*)?$",
+      "resourceTypes": ["main_frame", "xmlhttprequest"]
+    }
+  }
+]

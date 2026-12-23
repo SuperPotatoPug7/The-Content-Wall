@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Content Wall capture kit</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+      }
+      body {
+        max-width: 760px;
+        margin: 32px auto;
+        padding: 0 20px 48px;
+      }
+      h1 {
+        font-size: 22px;
+        margin-bottom: 4px;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 28px 0 6px;
+      }
+      .muted {
+        opacity: 0.7;
+      }
+      li {
+        margin: 4px 0;
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        margin: 4px 8px 4px 0;
+        border-radius: 6px;
+        border: 1px solid currentColor;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #1a73e8;
+        border-color: #1a73e8;
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      #status {
+        padding: 12px 14px;
+        border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+        border-radius: 8px;
+        margin: 12px 0;
+      }
+      #status.bad {
+        border-color: #d93025;
+      }
+      #status.good {
+        border-color: #188038;
+      }
+      pre {
+        max-height: 420px;
+        overflow: auto;
+        font-size: 12px;
+        padding: 12px;
+        border-radius: 8px;
+        background: color-mix(in srgb, currentColor 8%, transparent);
+      }
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 2px 16px;
+        margin: 8px 0 0;
+      }
+      dt {
+        opacity: 0.7;
+      }
+      dd {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>The Content Wall: capture kit</h1>
+    <div class="muted">
+      Milestone 0 development tool, version <span id="version"></span>, <span id="build"></span> build
+    </div>
+
+    <p>
+      This tool checks how YouTube's pages are built, so that the extension can be written against facts. It
+      runs once, in a tab you can watch, and produces one report file. Nothing leaves this browser unless you
+      download that file and pass it on yourself.
+    </p>
+
+    <div id="status">Loading.</div>
+    <div>
+      <button id="start" class="primary">Start capture</button>
+      <button id="stop" hidden>Stop</button>
+      <button id="download" disabled>Download report</button>
+      <button id="clear">Clear</button>
+    </div>
+
+    <h2>What a run does</h2>
+    <ul>
+      <li>
+        It opens a new tab and loads the YouTube home page, the Subscriptions page, up to three Shorts taken
+        from the home page (each as an ordinary watch page) and two ordinary videos. Each plays for a few
+        seconds. They appear in the watch history like anything else opened in this browser. A run takes two
+        to four minutes.
+      </li>
+      <li>
+        On the home page it opens and closes the guide (the left menu) once, presses "show more" on one Shorts
+        shelf and undoes it, and asks YouTube for the length of up to eight Shorts shown on the page. These
+        lookups play nothing.
+      </li>
+      <li>
+        On one Short it switches looping on and jumps to the last seconds once, to see whether the page moves
+        on to another video.
+      </li>
+      <li>
+        It never signs in or out, never changes a YouTube setting, never likes, subscribes, comments or
+        shares, and never skips or clicks an ad.
+      </li>
+      <li>Keep the tab in front while it runs. A tab in the background is slowed down by the browser.</li>
+    </ul>
+
+    <h2>What the report contains</h2>
+    <ul>
+      <li>
+        Structure: the names of YouTube's page elements and data fields, counts, yes/no answers, and timings
+        in milliseconds.
+      </li>
+      <li>
+        Sanitised samples. They are built by keeping a fixed list of fields and replacing every id, title,
+        name, number and address in them with a made-up value.
+      </li>
+      <li>
+        Nothing from an account: no name, email address, picture, channel, cookie, token, device or session
+        identifier, no video ids or titles, and nothing that reflects subscriptions, history or
+        recommendations.
+      </li>
+      <li>
+        Before anything is kept, it is compared with the text that was on the pages. A part that contains any
+        of it is left out, and the report says which rule refused it.
+      </li>
+      <li>
+        While it runs, the kit remembers the ids of the few videos it opens, so that it can navigate. They are
+        deleted when the run ends and are never written to the report.
+      </li>
+    </ul>
+
+    <h2>The report</h2>
+    <p class="muted">Read it here before you download it. This is the whole file.</p>
+    <pre id="report">No report yet.</pre>
+
+    <p class="muted">When you are done, remove the kit on the browser's extensions page.</p>
+    <script src="panel.js"></script>
+  </body>
+</html>

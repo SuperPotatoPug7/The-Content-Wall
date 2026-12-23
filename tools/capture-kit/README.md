@@ -1,0 +1,115 @@
+# Capture kit
+
+A small unpacked Chrome extension that looks at how YouTube's pages are built and writes down what
+it finds as one report file. Milestone 0 uses it to turn the open questions in `ARCHITECTURE.md`
+section 7 into facts, and to produce the sanitised fixtures in `test/fixtures`. It can be run again
+whenever YouTube changes and the fixtures need refreshing.
+
+It is a development tool. It is not part of the extension that ships.
+
+## What leaves the browser
+
+Only the report, and only when the person running the kit downloads it and passes it on. The
+report holds two kinds of things:
+
+- **Shapes**: names of YouTube's page elements and data fields, counts, yes/no answers and timings
+  in milliseconds.
+- **Sanitised samples** (fixtures): built by keeping a fixed list of fields and replacing every id,
+  title, name, number and address in them with a made-up value.
+
+Nothing in it identifies a person, an account, a device or a session, and nothing reflects an
+account's history, subscriptions or recommendations (`CLAUDE.md` section 4). Four separate checks
+stand behind that:
+
+1. **The sanitiser cannot copy.** `tools/sanitizer` rebuilds each kept field from synthetic values.
+   A structure it does not know is dropped, not passed through.
+2. **The export guard** (`src/guard.ts`) runs inside the page before anything is stored. It collects
+   the text that was actually on the page and refuses any part of the report that contains a piece
+   of it, a real video id, or a forbidden pattern. A refusal names the rule, never the value.
+3. **The final check** on the kit's own page runs every sample through the same fixture check that
+   CI uses. The download button stays off if anything fails.
+4. **On the way into the repository**, `scripts/sanitize-fixture.ts` sanitises every sample again,
+   and CI fails on any fixture or tracked file that matches a forbidden key or pattern.
+
+The kit makes no request to anyone but YouTube, and only from the YouTube tab: the pages it opens
+and the length lookups described below. While a run is in progress it keeps the ids of the few
+videos it opens in its own storage, so that it can navigate. They are deleted when the run ends,
+when it is stopped, and when its tab is closed. They are never written to the report.
+
+## What a run does
+
+One run takes two to four minutes in a tab that stays in front.
+
+1. Opens the YouTube home page. Reads its page data. Opens and closes the guide once. Presses
+   "show more" on one Shorts shelf and undoes it. Asks YouTube for the length of up to eight Shorts
+   shown on the page, the way the page itself does when a video is opened. These lookups play
+   nothing.
+2. Opens the Subscriptions page and reads its shelves.
+3. Opens one Short from the home page as an ordinary watch page. Checks that the `cw_src` marker
+   can be removed from the address without upsetting YouTube. Switches looping on and jumps to the
+   last seconds once, to see whether the page moves on to another video.
+4. Clicks one recommended video, goes back, opens a second Short and returns to the home page, all
+   without leaving the page, to see what YouTube announces during such navigations and when.
+5. Opens a third Short and one ordinary video as full page loads, to time when the page says what
+   a video is against when it starts playing. If an ad plays, the kit watches what the player
+   reports and waits. It never skips or clicks an ad.
+
+Up to three Shorts and two ordinary videos play for a few seconds each. They appear in the watch
+history of the profile like anything else opened in it. The kit never signs in or out, never
+changes a YouTube setting, and never likes, subscribes, comments or shares.
+
+## Running it
+
+```
+npm ci
+npm run kit:build          # writes dist/capture-kit (owner build) and dist/capture-kit-lab
+```
+
+1. Open `chrome://extensions`, switch on "Developer mode", choose "Load unpacked" and pick the
+   `dist/capture-kit` folder. The kit's page opens.
+2. Read the page, then press "Start capture". Leave the new tab in front until the kit's page comes
+   back and says it has finished.
+3. Read the report on that page. Press "Download report".
+4. Remove the kit on `chrome://extensions`.
+
+The owner build asks for two things: storage, and access to `www.youtube.com`. The lab build also
+carries the redirect rules from `rules/shorts-redirect.json` and a log of which rule matched, for
+the routing checks. It is meant for a throwaway browser profile.
+
+A signed-in run needs the owner's agreement first (`CLAUDE.md` section 4). Signed-out runs come
+first, because most of what the plan needs exists signed out.
+
+## From a report to fixtures
+
+```
+npm run sanitize -- --report path/to/report.json --out-dir test/fixtures
+npm run check:fixtures
+```
+
+Each sample is sanitised again and written only if it passes the fixture check. Keep the report
+itself out of the repository, or in `.captures/`, which git ignores.
+
+## Testing the kit
+
+```
+npm run kit:selftest
+```
+
+runs the whole kit in headless Chromium against a local stand-in for YouTube
+(`selftest/mock-youtube.ts`). The stand-in's pages are filled with planted "private" values. The
+test passes only if the run completes, finds what the stand-in holds, and the report contains none
+of the planted values. It runs the lab build signed out, with the redirect-rule probe, and the
+owner build signed in.
+
+## Files
+
+| Path                                             | What it is                                                                                                                         |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main-world.ts`                              | Page-world script. The only code that touches YouTube's own data. Sanitises in place and answers requests from the isolated script |
+| `src/isolated.ts`, `src/phases.ts`, `src/env.ts` | Isolated-world script: the scripted run, step by step                                                                              |
+| `src/bench.ts`                                   | The duration lookups, timed (decision D5)                                                                                          |
+| `src/guard.ts`                                   | The export guard                                                                                                                   |
+| `src/shape.ts`, `src/domtools.ts`                | Shape reports: names and counts, never values                                                                                      |
+| `src/background.ts`, `src/panel.ts`, `static/`   | Starting a run, the kit's own page, the manifest                                                                                   |
+| `lab/`                                           | Playwright runners for the lab: the live signed-out run and the routing probe                                                      |
+| `selftest/`                                      | The stand-in for YouTube and the self-test                                                                                         |
