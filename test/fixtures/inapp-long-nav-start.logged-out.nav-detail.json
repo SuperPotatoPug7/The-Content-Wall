@@ -1,0 +1,24 @@
+{
+  "_fixture": {
+    "kind": "nav-detail",
+    "page": "inapp-long-nav-start",
+    "session": "logged-out",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "pageType": "watch",
+    "url": "/watch?v=CW-syn_001x",
+    "endpoint": {
+      "commandMetadata": {
+        "webCommandMetadata": {
+          "url": "/watch?v=CW-syn_001x",
+          "webPageType": "WEB_PAGE_TYPE_WATCH"
+        }
+      },
+      "watchEndpoint": {
+        "videoId": "CW-syn_001x"
+      }
+    }
+  }
+}

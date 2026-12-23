@@ -1,0 +1,39 @@
+{
+  "_fixture": {
+    "kind": "nav-detail",
+    "page": "inapp-home-nav-finish",
+    "session": "logged-out",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "pageType": "browse",
+    "fromHistory": false,
+    "endpoint": {
+      "commandMetadata": {
+        "webCommandMetadata": {
+          "url": "/",
+          "webPageType": "WEB_PAGE_TYPE_BROWSE"
+        }
+      },
+      "browseEndpoint": {
+        "browseId": "FEwhat_to_watch"
+      }
+    },
+    "response": {
+      "page": "browse",
+      "url": "/",
+      "endpoint": {
+        "commandMetadata": {
+          "webCommandMetadata": {
+            "url": "/",
+            "webPageType": "WEB_PAGE_TYPE_BROWSE"
+          }
+        },
+        "browseEndpoint": {
+          "browseId": "FEwhat_to_watch"
+        }
+      }
+    }
+  }
+}

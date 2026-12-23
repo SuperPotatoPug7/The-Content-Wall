@@ -1,0 +1,42 @@
+{
+  "_fixture": {
+    "kind": "player-response",
+    "page": "watch-long",
+    "session": "logged-in",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "microformat": {
+      "playerMicroformatRenderer": {
+        "isShortsEligible": false
+      }
+    },
+    "playabilityStatus": {
+      "status": "OK"
+    },
+    "streamingData": {
+      "formats": [
+        {
+          "width": 640,
+          "height": 360
+        }
+      ],
+      "adaptiveFormats": [
+        {
+          "width": 640,
+          "height": 360
+        },
+        {
+          "width": 640,
+          "height": 360
+        }
+      ]
+    },
+    "videoDetails": {
+      "videoId": "CW-syn_001x",
+      "lengthSeconds": "170",
+      "isLiveContent": false
+    }
+  }
+}

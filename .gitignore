@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+
+# Raw captures never enter git (CLAUDE.md section 4). Keep them here or outside the repository.
+.captures/
+*.har
+
+.DS_Store

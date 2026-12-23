@@ -1,0 +1,168 @@
+{
+  "_fixture": {
+    "kind": "nav-detail",
+    "page": "watch-short-nav-finish",
+    "session": "logged-in",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "pageType": "watch",
+    "fromHistory": false,
+    "endpoint": {
+      "commandMetadata": {
+        "webCommandMetadata": {
+          "url": "/watch?v=CW-syn_001x",
+          "webPageType": "WEB_PAGE_TYPE_WATCH"
+        }
+      },
+      "watchEndpoint": {
+        "videoId": "CW-syn_001x"
+      }
+    },
+    "response": {
+      "page": "watch",
+      "url": "/watch?v=CW-syn_001x&cw_src=shorts",
+      "endpoint": {
+        "commandMetadata": {
+          "webCommandMetadata": {
+            "url": "/watch?v=CW-syn_001x",
+            "webPageType": "WEB_PAGE_TYPE_WATCH"
+          }
+        },
+        "watchEndpoint": {
+          "videoId": "CW-syn_001x"
+        }
+      },
+      "playerResponse": {
+        "microformat": {
+          "playerMicroformatRenderer": {
+            "isShortsEligible": true
+          }
+        },
+        "playabilityStatus": {
+          "status": "OK"
+        },
+        "streamingData": {
+          "formats": [
+            {
+              "width": 360,
+              "height": 640
+            }
+          ],
+          "adaptiveFormats": [
+            {
+              "width": 360,
+              "height": 640
+            },
+            {
+              "width": 360,
+              "height": 640
+            }
+          ]
+        },
+        "videoDetails": {
+          "videoId": "CW-syn_001x",
+          "lengthSeconds": "52",
+          "isLiveContent": false
+        }
+      },
+      "response": {
+        "contents": {
+          "twoColumnWatchNextResults": {
+            "results": {
+              "results": {
+                "contents": [
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "continuationItemRenderer": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            "secondaryResults": {
+              "secondaryResults": {
+                "results": [
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "lockupViewModel": {}
+                        },
+                        {
+                          "continuationItemRenderer": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

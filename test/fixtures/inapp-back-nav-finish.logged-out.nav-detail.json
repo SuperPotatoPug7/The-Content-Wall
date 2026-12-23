@@ -1,0 +1,670 @@
+{
+  "_fixture": {
+    "kind": "nav-detail",
+    "page": "inapp-back-nav-finish",
+    "session": "logged-out",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "pageType": "search",
+    "fromHistory": true,
+    "endpoint": {
+      "commandMetadata": {
+        "webCommandMetadata": {
+          "url": "/results",
+          "webPageType": "WEB_PAGE_TYPE_SEARCH"
+        }
+      }
+    },
+    "response": {
+      "page": "search",
+      "url": "/results",
+      "endpoint": {
+        "commandMetadata": {
+          "webCommandMetadata": {
+            "url": "/results",
+            "webPageType": "WEB_PAGE_TYPE_SEARCH"
+          }
+        }
+      },
+      "response": {
+        "contents": {
+          "twoColumnSearchResultsRenderer": {
+            "primaryContents": {
+              "sectionListRenderer": {
+                "contents": [
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "gridShelfViewModel": {
+                            "contents": [
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_001x",
+                                  "accessibilityText": "synthetic title 1, 1K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_001x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 1"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_001x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_001x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_002x",
+                                  "accessibilityText": "synthetic title 2, 2K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_002x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 2"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_002x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_002x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_003x",
+                                  "accessibilityText": "synthetic title 3, 3K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_003x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 3"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_003x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_003x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_004x",
+                                  "accessibilityText": "synthetic title 4, 4K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_004x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 4"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_004x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_004x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_005x",
+                                  "accessibilityText": "synthetic title 5, 5K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_005x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 5"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_005x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_005x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "videoRenderer": {}
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "adSlotRenderer": {}
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "itemSectionRenderer": {
+                      "contents": [
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "gridShelfViewModel": {
+                            "contents": [
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_006x",
+                                  "accessibilityText": "synthetic title 6, 6K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_006x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 6"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_006x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_006x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_007x",
+                                  "accessibilityText": "synthetic title 7, 7K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_007x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 7"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_007x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_007x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_008x",
+                                  "accessibilityText": "synthetic title 8, 8K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_008x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 8"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_008x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_008x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_009x",
+                                  "accessibilityText": "synthetic title 9, 9K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_009x"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 9"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_009x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_009x/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00ax",
+                                  "accessibilityText": "synthetic title 10, 10K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00ax"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 10"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00ax/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00ax/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "gridShelfViewModel": {
+                            "contents": [
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00bx",
+                                  "accessibilityText": "synthetic title 11, 11K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00bx"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 11"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00bx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00cx",
+                                  "accessibilityText": "synthetic title 12, 12K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00cx"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 12"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00cx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00cx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00dx",
+                                  "accessibilityText": "synthetic title 13, 13K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00dx"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 13"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00dx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00dx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00ex",
+                                  "accessibilityText": "synthetic title 14, 14K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00ex"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 14"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00ex/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00ex/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              {
+                                "shortsLockupViewModel": {
+                                  "entityId": "shorts-shelf-item-CW-syn_00fx",
+                                  "accessibilityText": "synthetic title 15, 15K synthetic views - play Short",
+                                  "onTap": {
+                                    "innertubeCommand": {
+                                      "reelWatchEndpoint": {
+                                        "videoId": "CW-syn_00fx"
+                                      }
+                                    }
+                                  },
+                                  "overlayMetadata": {
+                                    "primaryText": {
+                                      "content": "synthetic title 15"
+                                    }
+                                  },
+                                  "thumbnailViewModel": {
+                                    "thumbnailViewModel": {
+                                      "image": {
+                                        "sources": [
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00fx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          },
+                                          {
+                                            "url": "https://i.ytimg.com/vi/CW-syn_00fx/cw-synthetic.jpg",
+                                            "width": 405,
+                                            "height": 720
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        },
+                        {
+                          "videoRenderer": {}
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "continuationItemRenderer": {}
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,696 @@
+{
+  "_fixture": {
+    "kind": "dom",
+    "page": "home-grid",
+    "session": "logged-in",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "tag": "ytd-browse",
+    "attrs": {
+      "guide-persistent-and-visible": ""
+    },
+    "children": [
+      {
+        "tag": "ytd-two-column-browse-results-renderer",
+        "children": [
+          {
+            "tag": "div",
+            "attrs": {
+              "id": "primary"
+            },
+            "children": [
+              {
+                "tag": "ytd-rich-grid-renderer",
+                "children": [
+                  {
+                    "tag": "div",
+                    "attrs": {
+                      "id": "contents"
+                    },
+                    "children": [
+                      {
+                        "tag": "ytd-rich-item-renderer",
+                        "children": [
+                          {
+                            "tag": "yt-lockup-view-model",
+                            "children": [
+                              {
+                                "tag": "div",
+                                "children": [
+                                  {
+                                    "tag": "a",
+                                    "attrs": {
+                                      "href": "/watch?v=CW-syn_001x"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "ytd-rich-item-renderer",
+                        "children": [
+                          {
+                            "tag": "yt-lockup-view-model",
+                            "children": [
+                              {
+                                "tag": "div",
+                                "children": [
+                                  {
+                                    "tag": "a",
+                                    "attrs": {
+                                      "href": "/watch?v=CW-syn_002x"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "ytd-rich-item-renderer",
+                        "children": [
+                          {
+                            "tag": "yt-lockup-view-model",
+                            "children": [
+                              {
+                                "tag": "div",
+                                "children": [
+                                  {
+                                    "tag": "a",
+                                    "attrs": {
+                                      "href": "/watch?v=CW-syn_003x"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "ytd-rich-section-renderer",
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "id": "content"
+                            },
+                            "children": [
+                              {
+                                "tag": "ytd-rich-shelf-renderer",
+                                "attrs": {
+                                  "is-shorts": ""
+                                },
+                                "children": [
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "id": "dismissible"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "div",
+                                        "attrs": {
+                                          "id": "contents-container"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "div",
+                                            "attrs": {
+                                              "id": "contents"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_004x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_004x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_005x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_005x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_006x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_006x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_007x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_007x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_008x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_008x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "tag": "ytd-rich-section-renderer",
+                        "children": [
+                          {
+                            "tag": "div",
+                            "attrs": {
+                              "id": "content"
+                            },
+                            "children": [
+                              {
+                                "tag": "ytd-rich-shelf-renderer",
+                                "attrs": {
+                                  "is-shorts": ""
+                                },
+                                "children": [
+                                  {
+                                    "tag": "div",
+                                    "attrs": {
+                                      "id": "dismissible"
+                                    },
+                                    "children": [
+                                      {
+                                        "tag": "div",
+                                        "attrs": {
+                                          "id": "contents-container"
+                                        },
+                                        "children": [
+                                          {
+                                            "tag": "div",
+                                            "attrs": {
+                                              "id": "contents"
+                                            },
+                                            "children": [
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_009x"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_009x"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_00ax"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_00ax"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_00bx"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_00bx"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_00cx"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_00cx"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tag": "ytd-rich-item-renderer",
+                                                "children": [
+                                                  {
+                                                    "tag": "ytm-shorts-lockup-view-model-v2",
+                                                    "attrs": {
+                                                      "class": "shortsLockupViewModelHost"
+                                                    },
+                                                    "children": [
+                                                      {
+                                                        "tag": "ytm-shorts-lockup-view-model",
+                                                        "attrs": {
+                                                          "class": "shortsLockupViewModelHost"
+                                                        },
+                                                        "children": [
+                                                          {
+                                                            "tag": "a",
+                                                            "attrs": {
+                                                              "class": "shortsLockupViewModelHostEndpoint reel-item-endpoint",
+                                                              "href": "/shorts/CW-syn_00dx"
+                                                            }
+                                                          },
+                                                          {
+                                                            "tag": "div",
+                                                            "children": [
+                                                              {
+                                                                "tag": "div",
+                                                                "children": [
+                                                                  {
+                                                                    "tag": "cw-unknown",
+                                                                    "children": [
+                                                                      {
+                                                                        "tag": "a",
+                                                                        "attrs": {
+                                                                          "class": "shortsLockupViewModelHostEndpoint",
+                                                                          "href": "/shorts/CW-syn_00dx"
+                                                                        }
+                                                                      }
+                                                                    ]
+                                                                  }
+                                                                ]
+                                                              }
+                                                            ]
+                                                          }
+                                                        ]
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
