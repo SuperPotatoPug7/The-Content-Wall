@@ -266,6 +266,11 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     const entry = guide?.initial?.data?.shorts?.[0];
     is('guide: wide Shorts entry has no link target', entry?.anchorHref, 'none');
     is('guide: wide Shorts entry is known by its icon', entry?.iconType, 'TAB_SHORTS_CAIRO');
+    is(
+      'guide: the entries that are not links are listed by icon',
+      JSON.stringify(guide?.initial?.data?.linkless?.['ytd-guide-entry-renderer']),
+      JSON.stringify(['TAB_SHORTS_CAIRO']),
+    );
   }
 
   // --- The watch page of a Short, loaded cold with the marker ---

@@ -472,6 +472,9 @@ function guide(): unknown {
   const entries = [...document.querySelectorAll(SELECTORS.guideEntries)];
   const shown: Record<string, boolean> = {};
   const icons: Record<string, string[]> = {};
+  // Entries whose anchor is not a link, by icon. If the Shorts entry were the only one, a style rule could find it.
+  const linkless: Record<string, string[]> = {};
+  const linklessWithoutIcon: Record<string, number> = {};
   const positions: Record<string, number> = {};
   const shorts: unknown[] = [];
   let reference: unknown = null;
@@ -492,10 +495,18 @@ function guide(): unknown {
     const endpoint = endpointKey === null ? undefined : dig(data, endpointKey);
     const url = dig(endpoint, 'commandMetadata', 'webCommandMetadata', 'url');
     const iconType = keepEnum('iconType', dig(data, 'icon', 'iconType')) ?? null;
-    if (iconType === null) continue;
+    const anchor = entry.querySelector('a');
+    const isLink = anchor !== null && anchor.hasAttribute('href');
+    if (iconType === null) {
+      if (!isLink) linklessWithoutIcon[tag] = (linklessWithoutIcon[tag] ?? 0) + 1;
+      continue;
+    }
     const list = (icons[tag] ??= []);
     if (list.length < 14) list.push(iconType);
-    const anchor = entry.querySelector('a');
+    if (!isLink) {
+      const without = (linkless[tag] ??= []);
+      if (without.length < 14) without.push(iconType);
+    }
     const isShorts = isGuideShortsEntry(data) || hrefShape(anchor).startsWith('/shorts');
     const describe = (): unknown => ({
       tag,
@@ -530,7 +541,7 @@ function guide(): unknown {
     if (isShorts && shorts.length < 6) shorts.push(describe());
     else if (!isShorts && reference === null && tag === 'ytd-guide-entry-renderer') reference = describe();
   }
-  return { shown, icons, shorts, reference };
+  return { shown, icons, linkless, linklessWithoutIcon, shorts, reference };
 }
 
 /** Asks YouTube's own router for an in-page navigation to a watch page, the way a click inside the app does. */
