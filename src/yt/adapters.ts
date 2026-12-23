@@ -28,8 +28,8 @@ export const SELECTORS = {
   watchSidebarShelf: 'ytd-reel-shelf-renderer',
   miniGuideShortsEntry: 'ytd-mini-guide-entry-renderer:has(a[href^="/shorts"])',
   /**
-   * Matches only where the wide guide's Shorts entry is a link. Since the 2026 redesign it is not
-   * (verified 2026-12-23), and the entry is found through its data instead: see `isGuideShortsEntry`.
+   * Matches only where the wide guide's Shorts entry is a link. On 2026-12-23 it was not: its anchor
+   * had no `href`. The entry is found through its data instead: see `isGuideShortsEntry`.
    */
   guideShortsEntry: 'ytd-guide-entry-renderer:has(a[href^="/shorts"])',
   /** Every guide entry, wide and narrow: the elements whose data `isGuideShortsEntry` reads. */
@@ -64,7 +64,7 @@ export const KEYS = {
   shelfContainers: ['richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel'],
   /** How a Shorts shelf is recognised without reading its (translated) title. */
   shortsShelfIcon: 'YOUTUBE_SHORTS_BRAND_24',
-  /** The icon of the guide's Shorts entry: `TAB_SHORTS`, and `TAB_SHORTS_CAIRO` since the 2026 redesign. */
+  /** The icon of the guide's Shorts entry: `TAB_SHORTS_CAIRO` on 2026-12-23. The name without a suffix is accepted too. */
   guideShortsIcon: /^TAB_SHORTS(?:_|$)/,
 } as const;
 

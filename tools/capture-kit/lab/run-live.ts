@@ -5,6 +5,7 @@
  *   npm run kit:live                 # everything
  *   npm run kit:live -- --no-kit     # routing probe only
  *   npm run kit:live -- --no-routing --skip cold-short,cold-long
+ *   npm run kit:live -- --no-routing --locale de-DE     # YouTube's interface in another language
  *
  * Output goes to .captures/live/ (ignored by git): `report.json` is the kit's sanitised report,
  * `lab.json` holds the probe results and a tally of failed requests by kind of host. Nothing else
@@ -30,8 +31,13 @@ const { values } = parseArgs({
     'no-routing': { type: 'boolean', default: false },
     out: { type: 'string' },
     'ignore-https-errors': { type: 'boolean', default: false },
+    locale: { type: 'string' },
   },
 });
+if (values.locale !== undefined && !/^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(values.locale)) {
+  console.error('--locale takes a language tag such as de-DE');
+  process.exit(2);
+}
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const outDir = values.out ?? join(root, '.captures/live');
@@ -139,6 +145,7 @@ const session = await launchKit({
   extensionDir: built.lab,
   ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}),
   ignoreHTTPSErrors: values['ignore-https-errors'],
+  ...(values.locale ? { locale: values.locale } : {}),
 });
 const network = watchNetwork(session);
 lab.browser = session.context.browser()?.version() ?? null;

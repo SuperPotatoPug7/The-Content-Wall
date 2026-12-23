@@ -6,6 +6,8 @@ This document turns the rough planning page into a build-ready plan: fixed decis
 
 **Revision 2 (2026-12-22).** This revision folds in the architecture review of the same date and the product decisions made in response to it. Appendix A maps every review finding to the sections it changed. Appendix B lists what was verified, and how.
 
+**Milestone 0 (from 2026-12-23).** The open questions of revision 2 are being answered against live YouTube with the capture kit in `tools/capture-kit`. §7 and Appendix B carry the results so far, with their dates. Appendix C lists what the results changed in this plan, and what is still open.
+
 ---
 
 ## 1. Design thesis
@@ -196,7 +198,7 @@ If the video is short-form and the cooldown is IDLE → no interstitial; the fir
 - Long-form watch pages: untouched (except shelf stripping).
 
 ### 4.7 Removals (CSS-first)
-- Guide "Shorts" entry: hidden.
+- Guide "Shorts" entry: hidden. The narrow guide's entry is a link, and the stylesheet finds it by its target. The wide guide's entry is not a link (§7.2), so no stylesheet rule can single it out. The bridge finds it through its data and marks it with an attribute, and the stylesheet hides the marked entry. How the moment before the mark is covered is decision 11 in §17.
 - Native Shorts shelves on home, subscriptions, watch sidebar: hidden. Home can carry several Shorts shelves, and more may arrive as the feed loads; all of them are hidden, and the wall mounts where the first one was.
 - The stylesheet is injected by the manifest at `document_start` and **hides by default** (D25). Every rule has the form `html:not(.cw-off-<feature>) <selector> { display: none !important; }`. With default settings nothing depends on a script, so there is zero flash.
 - When a layout feature is switched off, the content script adds that feature's `cw-off-…` class to `<html>` as soon as settings have loaded, and the native element appears. `<html>` exists at `document_start`; `<body>` does not.
@@ -249,7 +251,8 @@ An ISOLATED-world listener does receive these events, and Chromium copies `detai
 So a MAIN-world script (`world: "MAIN"`, Chrome 111+) reads everything in the page's own world and relays a small JSON subset. This gives us:
 - on **home**: the Shorts shelf items with no extra fetch;
 - on **watch**: `videoDetails.lengthSeconds`, `isShortsEligible`, and format dimensions → short-form classification without a scrape;
-- everywhere: the page's own client context, which the player endpoint needs (D5).
+- everywhere: the page's own client context, which the player endpoint needs (D5);
+- everywhere: which entry of the wide guide is the Shorts entry. Only its data says so (§7.2), and an element's data is out of the isolated world's reach.
 
 The MAIN-world script has no access to extension APIs and only ever *sends* data. The isolated side validates everything it receives (ids by pattern, numbers by range) and treats it as untrusted, because any page script can post a message that looks like the bridge's. Being built as a standalone IIFE (D8), the bridge can share the pure extractor functions in `src/yt/adapters.ts` instead of duplicating them.
 
@@ -269,10 +272,10 @@ That leaves the background worker as a housekeeper: schema migrations on install
 | Module | File(s) | Responsibility | Depends on |
 |---|---|---|---|
 | **Manifest & DNR rules** | `manifest.json`, `rules/shorts-redirect.json` | Permissions, worlds, static redirects | — |
-| **Bridge** | `src/content/bridge.main.iife.ts` | Read nav payloads and page globals in the MAIN world; relay a small JSON subset | Adapters (pure extractors) |
+| **Bridge** | `src/content/bridge.main.iife.ts` | Read nav payloads and page globals in the MAIN world; relay a small JSON subset; mark the wide guide's Shorts entry for the stylesheet (§4.7) | Adapters (pure extractors) |
 | **Router** | `src/content/router.ts` | Normalise URL + nav events into `PageContext {kind, videoId, origin}`; read and strip `cw_src`; emits `pagechange` | Bridge |
 | **ShortsGuard** | `src/content/guard.ts` | URL guard (`document_start`, nav events, `popstate`); capture-phase click handler for Shorts links and wall items; the redirect fail-safe's checks: bounce counter and probe (§13) | Router |
-| **Remover** | `src/content/remover.ts`, `src/styles/remove.css` | Hide-by-default stylesheet; set `cw-off-*` classes on `<html>` for layout features that are switched off | Settings |
+| **Remover** | `src/content/remover.ts`, `src/styles/remove.css` | Hide-by-default stylesheet; set `cw-off-*` classes on `<html>` for layout features that are switched off; release the wide guide's unmarked entries once the bridge has looked at them, or after a time limit (§17, decision 11) | Settings, Bridge |
 | **CooldownStore** | `src/shared/cooldown.ts` | Read `{until, videoId, claimId}`, `subscribe()`, `claimView(videoId)` (write, read back, confirm), `remaining()` | Storage |
 | **Gate** | `src/shared/gate.ts` | Pure decision: `(shortForm, adShowing, viewStarted, record, videoId, now) → allow / block / ignore` | — |
 | **Settings** | `src/shared/settings.ts` | Typed access to options + layout flags, defaults, `subscribe()`; clamps `cooldownSeconds` to ≥ 30 on every read and write | Storage |
@@ -298,31 +301,38 @@ M1 writes these interfaces down as TypeScript types before later milestones buil
 
 All YouTube-specific knowledge is isolated in one adapter file so breakage is localised and testable against fixtures.
 
-Status key: **verified** = checked against live YouTube, with the date. **spike** = must be confirmed in Milestone 0. Checks dated 2026-10-11 come from revision 1; checks dated 2026-12-22 were all made **logged out**. Nothing in this section has been confirmed on a logged-in account, on an account that receives ads, or in a non-English interface. The original note that "the unauthenticated homepage serves no Shorts shelf" no longer holds: on 2026-12-22 the logged-out homepage carried two Shorts shelves, so M0 captures start logged out.
+Status key: **verified** = checked against live YouTube, with the date. **changed** = checked, and the plan had it wrong. **spike** = must be confirmed in Milestone 0. Checks dated 2026-10-11 come from revision 1; checks dated 2026-12-22 were all made **logged out**. Nothing in this section has been confirmed on a logged-in account, on an account that receives ads, or in a non-English interface.
+
+Checks dated 2026-12-23 were made by the capture kit (`tools/capture-kit`), logged out, in a browser profile that had never opened YouTube, with an English interface, from a data-centre network. Two things follow from that setup:
+
+- **A browser without watch history gets a home page without a feed.** The page asks the visitor to search, and carries no video and no Shorts shelf. The two shelves seen on 2026-12-22 came from a logged-out browser that had already watched something. So the unauthenticated home page serves a Shorts shelf only once the browser has some history, and the kit takes its Shorts from one search when the home page has none.
+- **On that network YouTube answers a full load of a watch page with a redirect to a bot check on another site, and an in-app navigation to a watch page starts but never finishes.** Every row that needs a watch page that plays is therefore still a **spike**, and waits for the runs on the owner's network (Appendix C).
 
 ### 7.1 Data (JSON) paths
 | What | Path | Status |
 |---|---|---|
-| Shorts item model | `shortsLockupViewModel` | verified 2026-10-11 (search page: 25 items) and 2026-12-22 (home: 18 items) |
-| Item video id | `.onTap.innertubeCommand.reelWatchEndpoint.videoId` | verified 2026-12-22 |
-| Item title / views | `.overlayMetadata.primaryText.content`, `.secondaryText.content` | verified 2026-10-11 |
-| Item thumbnails | `.thumbnailViewModel.thumbnailViewModel.image.sources[]` | verified 2026-10-11 |
-| Item accessibility text (title + views fallback) | `.accessibilityText` | verified 2026-12-22 |
-| Item duration | not present anywhere in the item | verified 2026-12-22 |
-| Shelf container (search) | `gridShelfViewModel.contents[]` | verified 2026-10-11 |
-| Shelf container (home) | `richSectionRenderer.content.richShelfRenderer` with `contents[].richItemRenderer.content.shortsLockupViewModel` | verified 2026-12-22 logged out (two shelves, 9 items each); logged in: **spike** |
+| Shorts item model | `shortsLockupViewModel` | verified 2026-10-11 (search page: 25 items), 2026-12-22 (home: 18 items) and 2026-12-23 (search page: 15 items; fixture `search.logged-out.initial-data`) |
+| Item video id | `.onTap.innertubeCommand.reelWatchEndpoint.videoId` | verified 2026-12-22 and 2026-12-23 (15 of 15) |
+| Item title / views | `.overlayMetadata.primaryText.content`, `.secondaryText.content` | title: verified 2026-10-11 and 2026-12-23. Views: **changed** 2026-12-23 for the search page, whose items have no `secondaryText`; the view count is only inside `accessibilityText` there. Home items: as verified 2026-10-11 |
+| Item thumbnails | `.thumbnailViewModel.thumbnailViewModel.image.sources[]` | verified 2026-10-11 and 2026-12-23 (15 of 15, portrait) |
+| Item accessibility text (title + views fallback) | `.accessibilityText` | verified 2026-12-22 and 2026-12-23 |
+| Item duration | not present anywhere in the item | verified 2026-12-22. 2026-12-23: search items carry `inlinePlayerData.maxPlaybackLengthSec`, but it is one and the same number on every item and shorter than the real length of all 14 items it was compared with. It is a setting for the hover preview, not a duration |
+| Shelf container (search) | `gridShelfViewModel.contents[]` | verified 2026-10-11 and 2026-12-23: three shelves of five, under `twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents[].itemSectionRenderer.contents[]`. The shelf has no icon, so only its items say that it is a Shorts shelf |
+| Shorts among ordinary search results | `videoRenderer` whose `navigationEndpoint` holds a `reelWatchEndpoint` | verified 2026-12-23: a result row can be a Short (between 4 of 20 and 16 of 16 rows in the runs). In the page it is a `ytd-video-renderer` whose links go to `/shorts/<id>` |
+| Shelf container (home) | `richSectionRenderer.content.richShelfRenderer` with `contents[].richItemRenderer.content.shortsLockupViewModel` | verified 2026-12-22 logged out (two shelves, 9 items each); not present at all without watch history (2026-12-23); logged in: **spike** (owner's run) |
 | Shelf identity | `richShelfRenderer.icon.iconType == "YOUTUBE_SHORTS_BRAND_24"` (not the title text, which is translated) | verified 2026-12-22 |
-| Shelf continuation items (the "show more" set) | expected inside same `richShelfRenderer.contents` beyond the visible row | **spike** |
-| Watch sidebar Shorts shelf | expected `reelShelfRenderer` or a `shelfRenderer` wrapping `shortsLockupViewModel` | **spike** (none was present logged out) |
+| Shelf continuation items (the "show more" set) | expected inside same `richShelfRenderer.contents` beyond the visible row | **spike** (owner's run: needs a home page with a shelf). On the search page the "show more" and "show less" buttons of a shelf sit in a hidden block while all five items are shown |
+| Watch sidebar Shorts shelf | expected `reelShelfRenderer` or a `shelfRenderer` wrapping `shortsLockupViewModel` | **spike** (owner's run: needs a watch page) |
 | Duration | `ytInitialPlayerResponse.videoDetails.lengthSeconds` (string) | verified 2026-12-22; first appears about 65% into a 1.26–1.36 MB page |
 | Shorts flag | `ytInitialPlayerResponse.microformat.playerMicroformatRenderer.isShortsEligible` | verified 2026-12-22 (`true` on four Shorts) |
 | Orientation | `streamingData.formats[0].width/height` (360×640 on a Short) | verified 2026-12-22 |
 | A Short served on `/watch` | `GET /watch?v=<shortId>` → 200, no redirect, regular watch layout; canonical link points to `/shorts/<id>` | verified 2026-12-22, also with `&cw_src=…` and share parameters appended |
-| Player endpoint | `POST /youtubei/v1/player?prettyPrint=false`, body `{context, videoId}` → `videoDetails.lengthSeconds`, `…isShortsEligible` | verified 2026-12-22 from the page context (one sample, no API key sent); from a content script and logged in: **spike** |
-| Client context for the endpoint | `ytcfg.get('INNERTUBE_CONTEXT')` (MAIN world) | verified 2026-12-22 |
-| Nav start payload | `yt-navigate-start` → `detail.pageType`, `detail.url`, `detail.endpoint` (`reelWatchEndpoint.videoId` for a Short) | verified 2026-12-22 |
-| Nav finish payload | `yt-navigate-finish` → `detail.pageType`, `detail.endpoint`, `detail.response.playerResponse` | verified 2026-12-22 on a navigation to a Shorts page; on navigations to `/watch` and to home: **spike** (confirm shape) |
-| Ad state | candidates: an ad class on the player root, the player's own state, a mismatch between `video.duration` and `lengthSeconds` | **spike**, on a profile that receives ads |
+| Player endpoint | `POST /youtubei/v1/player?prettyPrint=false`, body `{context, videoId}` → `videoDetails.lengthSeconds`, `…isShortsEligible` | verified 2026-12-22 from the page context (one sample, no API key sent). Verified 2026-12-23 from a content script's isolated world, logged out, on 15 Shorts: status 200 every time, 8 to 14 KB; length and Shorts flag present on 14, although `playabilityStatus.status` said `UNPLAYABLE` on that network. One answer said `LOGIN_REQUIRED`, and one answer (in all likelihood the same) had neither field. Logged in: **spike** (owner's run) |
+| Client context for the endpoint | `ytcfg.get('INNERTUBE_CONTEXT')` (MAIN world) | verified 2026-12-22 and 2026-12-23 (keys `clickTracking`, `client`, `request`, `user`). It holds identifiers of the visitor and the device, so it is passed to the request and never stored or logged |
+| Guide entry data | the `data` property of `ytd-guide-entry-renderer` and `ytd-mini-guide-entry-renderer` (MAIN world): `icon.iconType`, and `navigationEndpoint` or `serviceEndpoint` | verified 2026-12-23. The Shorts entry has `icon.iconType == "TAB_SHORTS_CAIRO"` and a `serviceEndpoint` with a `reelWatchEndpoint` and `commandMetadata.webCommandMetadata.url == "/shorts/"`, in both guides. Ordinary entries have a `navigationEndpoint`. The adapter accepts `TAB_SHORTS` with or without a suffix, because the icon names are those of the current redesign |
+| Nav start payload | `yt-navigate-start` → `detail.pageType`, `detail.url`, `detail.endpoint` (`reelWatchEndpoint.videoId` for a Short) | verified 2026-12-22. Verified 2026-12-23 for navigations to a watch page and to home: `detail` is `{endpoint, pageType, url, reload, noProgressBar}`, with `endpoint.watchEndpoint.videoId` or `endpoint.browseEndpoint.browseId` (fixtures `inapp-*-nav-start`). It can be cloned |
+| Nav finish payload | `yt-navigate-finish` → `detail.pageType`, `detail.endpoint`, `detail.response.playerResponse` | verified 2026-12-22 on a navigation to a Shorts page. Verified 2026-12-23 on navigations to home and back to the search page: `detail` is `{endpoint, fromHistory, navigationDoneMs, pageType, response}`, the page data is at `detail.response.response`, and the whole detail can be cloned (0.5 ms at 16 KB). On a navigation to `/watch`: **spike** (owner's run) |
+| Ad state | candidates: an ad class on the player root, the player's own state, a mismatch between `video.duration` and `lengthSeconds` | **spike** (owner's logged-out run: the kit records all three on every media event) |
 
 Parser strategy: never walk fixed paths. Use a generic deep-search (`findAll(obj, key)`) for `shortsLockupViewModel`, then `richShelfRenderer`/`gridShelfViewModel`/`reelShelfRenderer` as *containers* to attribute items to a shelf. Fixed paths break; key-search survives reshuffles.
 
@@ -331,15 +341,17 @@ Scrape note (fallback source only): the duration string sits past the halfway ma
 ### 7.2 DOM selectors
 | Target | Candidate selector | Status |
 |---|---|---|
-| Home Shorts shelf (mount slot, and hide rule) | `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts])`, fallback `ytd-rich-shelf-renderer[is-shorts]` | verified 2026-12-22 (matches each of the two shelves) |
-| Shorts tile and its link | `ytm-shorts-lockup-view-model a.reel-item-endpoint[href^="/shorts/"]` | verified 2026-12-22 |
-| Subscriptions Shorts shelf | same as the home shelf, on `/feed/subscriptions` | **spike** (needs a logged-in session) |
-| Watch sidebar container | `#secondary #secondary-inner`, mount before `ytd-watch-next-secondary-results-renderer` | verified 2026-12-22 (elements present) |
-| Watch sidebar Shorts shelf | `ytd-reel-shelf-renderer`, `yt-lockup-view-model:has(a[href^="/shorts/"])` ancestors | **spike** |
-| Guide "Shorts" entry (collapsed guide) | `ytd-mini-guide-entry-renderer:has(a[href^="/shorts"])` | verified 2026-12-22. The label-based selector from revision 1 matched nothing |
-| Guide "Shorts" entry (expanded guide) | `ytd-guide-entry-renderer:has(a[href^="/shorts"])` | **spike** (the expanded guide was not rendered in the test) |
-| Player root / video | `#movie_player`, `#movie_player video.html5-main-video` | verified 2026-12-22 |
-| Any Shorts link | `a[href^="/shorts"], a[href*="youtube.com/shorts"]` | verified 2026-12-22 for the relative form (tiles and guide) |
+| Home Shorts shelf (mount slot, and hide rule) | `ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts])`, fallback `ytd-rich-shelf-renderer[is-shorts]` | verified 2026-12-22 (matches each of the two shelves). 2026-12-23: a home page without a feed has the grid `ytd-rich-grid-renderer`, empty, and no shelf (fixture `home-grid.logged-out.dom`) |
+| Shorts tile and its link | `ytm-shorts-lockup-view-model a.reel-item-endpoint[href^="/shorts/"]` | verified 2026-12-22, and 2026-12-23 on the search page (15 of 15 tiles) |
+| Search Shorts shelf (a v2 surface, kept for the fixtures) | `grid-shelf-view-model` | verified 2026-12-23: three shelves, every tile inside one (fixture `search-results.logged-out.dom`) |
+| Subscriptions Shorts shelf | same as the home shelf, on `/feed/subscriptions` | **spike** (owner's logged-in run). Logged out the page has no grid and no shelf |
+| Watch sidebar container | `#secondary #secondary-inner`, mount before `ytd-watch-next-secondary-results-renderer` | verified 2026-12-22 (elements present). 2026-12-23: all three elements are in every document, on the home and search pages too, before any watch page was opened. They are an empty layout that YouTube keeps ready |
+| Watch sidebar Shorts shelf | `ytd-reel-shelf-renderer`, `yt-lockup-view-model:has(a[href^="/shorts/"])` ancestors | **spike** (owner's run) |
+| Guide "Shorts" entry (collapsed guide) | `ytd-mini-guide-entry-renderer:has(a[href^="/shorts"])` | verified 2026-12-22 and 2026-12-23: the entry's anchor is `a#endpoint[href="/shorts/"]` (fixture `guide-mini.logged-out.dom`). The label-based selector from revision 1 matched nothing |
+| Guide "Shorts" entry (expanded guide) | `ytd-guide-entry-renderer:has(a[href^="/shorts"])` | **changed** 2026-12-23. The selector matches nothing: the entry's anchor has no `href` at all. Neither has the anchor of the "more" entry, so "an entry whose anchor is not a link" does not single it out either. The entry is found through its data (§7.1, `isGuideShortsEntry` in `adapters.ts`), which only the MAIN world can read (fixture `guide-expanded.logged-out.dom`) |
+| Which guide is shown | n/a | 2026-12-23, window 1600 px wide: the wide guide is shown and the narrow guide's entries are not in the page at all. One press of the guide button swaps them (16 entries and none, then none on screen and 4) |
+| Player root / video | `#movie_player`, `#movie_player video.html5-main-video` | verified 2026-12-22. 2026-12-23: both are in every document, like the sidebar container, so their presence does not say that the page is a watch page. The page kind comes from the URL and the navigation events only |
+| Any Shorts link | `a[href^="/shorts"], a[href*="youtube.com/shorts"]` | verified 2026-12-22 for the relative form (tiles and guide), and 2026-12-23 on the search page (62 links: tiles and ordinary result rows) |
 
 Selectors never match on visible text, `title` or `aria-label`, because those are translated. YouTube's Autoplay switch is deliberately absent from this table (D22).
 
@@ -347,12 +359,16 @@ Every selector lives in `adapters.ts` with a `probe()` that returns which select
 
 ### 7.3 Events
 - `yt-navigate-start`, `yt-navigate-finish` (document-level CustomEvents; the SPA lifecycle).
-- `yt-page-data-updated` as a secondary "DOM is settled" signal for mounting.
+- **A navigation through the browser's history sends no `yt-navigate-start`** (verified 2026-12-23, going back from a watch address to the search page). The order was `yt-page-data-fetched`, `yt-page-data-updated`, `yt-navigate-finish`, the last one with `fromHistory: true`. Nothing may wait for a start event before it acts on a finish event, and the URL guard listens to `popstate` as well (§6).
+- `yt-page-data-fetched` comes 40 to 50 ms before `yt-navigate-finish` and carries the same page data under `detail.pageData` (verified 2026-12-23). It is a candidate for classifying a video a little earlier; whether it carries the player response on a watch navigation is part of the open `/watch` row in §7.1.
+- `yt-page-data-updated` as a secondary "DOM is settled" signal for mounting. Its detail is `{pageType}`.
 - `<video>`: `play`, `playing`, `loadedmetadata`, `loadeddata`, `ended` (should never fire while looping). Media events do not bubble; they are captured on `document`.
 - `document`: `visibilitychange`; `window`: `pageshow`, `popstate`, `click` (capture).
 
 ### 7.4 YouTube's own service worker
 YouTube registers a service worker (`/sw.js`). A network redirect rule for `main_frame` does not apply when a site's worker answers the navigation with its own `fetch()` (Chrome reports that request as `xmlhttprequest`) or with a generated page. Read on 2026-12-22, YouTube's worker answers `/shorts` navigations with the navigation-preload response when there is one, which the rule does cover, and otherwise with its own `fetch(event.request)`. This is why the rules list both resource types and why the URL guard exists (§4.1). It is a reading of the script; the path was not exercised with the extension installed.
+
+Exercised on 2026-12-23 with the rules of §10 loaded in a lab extension on live YouTube: in a fresh profile the worker is registered by the first page and controls every later page load. A navigation to `/shorts/<id>` matched rule 1 (reported as `main_frame`) both before and after the worker had taken control, and rule 3 when it had a query, and the request went on to the watch address. On that network YouTube then answered with its bot check, so the watch page behind the redirect could not be looked at. With the rules switched off the same address loaded the Shorts player.
 
 ---
 
@@ -363,7 +379,7 @@ YouTube registers a service worker (`/sw.js`). A network redirect rule for `main
 2. Bridge (MAIN) and content (ISOLATED) start at `document_start`. ShortsGuard registers its click handler and URL guard. Settings load; Remover adds `cw-off-*` classes for any layout feature that is off. Router → `{kind:'home'}`.
 3. When `ytInitialData` exists, the bridge extracts the Shorts items from every Shorts shelf in it and relays them. If nothing arrives within a short timeout, HomeController falls back to parsing the inline `<script>` text.
 4. **Wall contents:** all Shorts items in the page's initial data, across shelves, de-duplicated, in page order, capped at 24. Shelves that arrive later as the feed loads are hidden by the stylesheet and ignored. The list is also written to the shelf cache for watch pages.
-5. If the initial data has no Shorts shelf, no wall is mounted and nothing else changes.
+5. If the initial data has no Shorts shelf, no wall is mounted and nothing else changes. This is the normal case in a browser without watch history, whose home page has no feed at all (verified 2026-12-23).
 6. Waits for the first native shelf slot to exist (MutationObserver, 5s timeout → fallback: mount at top of `ytd-rich-grid-renderer`). Mounts Wall with all items `PENDING`; reads CooldownStore → overlay if COOLING.
 7. `DurationService.resolve(ids)` (8.5). Badges appear as results land. At settle (all resolved, or 4s): one reorder, then the wall unlocks if the cooldown is IDLE.
 8. Subscribes to cooldown changes → overlay on/off, wall interactability.
@@ -382,7 +398,7 @@ An in-app navigation to home runs the same flow from step 3, with the shelf data
 A Short reached through the DNR redirect or an intercepted Shorts link follows the same flow with `origin:'shorts'`.
 
 ### 8.3 In-app navigation to a watch page (any video)
-1. `yt-navigate-start` → URL guard. A `/shorts` target is replaced before it renders.
+1. `yt-navigate-start` → URL guard. A `/shorts` target is replaced before it renders. A navigation through the browser's history sends no start event (§7.3): for those the guard acts on `popstate`, and everything else on the finish event alone.
 2. `yt-navigate-finish` → the bridge relays `{videoId, player summary}` → Router → `{kind:'watch', videoId, origin:null}`.
 3. WatchController resets per-video state: `viewStarted = false`; if the new video is not short-form, `loop = false`, pause guard and overlay removed, sidebar wall unmounted.
 4. Playback is not held (D21). When the classification says short-form: gate, loop and wall as in 8.2 steps 4–7. If the gate says blocked, the block lands at that moment.
@@ -405,7 +421,8 @@ resolve(ids)
 - Requests never follow redirects (§5); a redirect counts as a failed lookup.
 - Circuit breaker: after repeated endpoint failures (non-200, missing fields, a consent or bot page) the endpoint is skipped for the rest of the session and the fallback carries the load.
 - Failures are cached as `s: null` for one day, then retried.
-- The concurrency and timeout figures above are starting values; M0's benchmark sets them.
+- The concurrency and timeout figures above are starting values; M0's benchmark sets them. First numbers, 2026-12-23, logged out, from a content script on a data-centre network: an endpoint lookup took about 100 ms one at a time (4 lookups, 0.4 s in all), about 150 ms each at four at once (6 lookups in 0.27 s) and at eight at once (5 lookups in 0.16 s), and all 15 answered. A watch-page lookup was redirected to the bot check on that network, which the lookup reports as an opaque redirect and counts as failed, as designed. The numbers for a home network and a logged-in session, and the watch-page side of the comparison, come from the owner's runs.
+- An answer with status 200 can still come without a length: one of the 15 did, and one said `LOGIN_REQUIRED` (in all likelihood the same one). An answer without a length whose `playabilityStatus.status` is not `OK` is a miss for that one video: the item goes on to the watch-page source, gets the `?` badge if that has no length either (D15), and the answer does not count towards the circuit breaker. An answer without a length whose status is `OK` means the format changed, and counts.
 
 ### 8.6 Cold load of a Shorts URL
 ```
@@ -484,7 +501,7 @@ Paths are source paths; CRXJS rewrites them in the build.
 - **`declarativeNetRequestWithHostAccess`** instead of `declarativeNetRequest`: redirect rules need the host permission either way, and this variant adds no install warning of its own. Links clicked on other sites are still redirected (tested: link, new tab and `window.open` from a site the extension has no permission for).
 - **`.iife.ts` entry names** make CRXJS emit each content script as one standalone file that runs at `document_start`. With ordinary names it emits a loader that imports the real code asynchronously, and lists the code chunks as web-accessible to youtube.com (verified by build; CRXJS prints a warning about it).
 - Deliberately **not** requested: `tabs`, `webNavigation`, `scripting`, `<all_urls>`. Store review is far smoother with two permissions and one host.
-- The rules match `www.youtube.com` only. Links to the bare `youtube.com` domain rely on YouTube's own redirect to `www`, after which the rules apply.
+- The rules match `www.youtube.com` only. Links to the bare `youtube.com` domain rely on YouTube's own redirect to `www`, after which the rules apply. Verified 2026-12-23: `https://youtube.com/shorts/<id>` is answered with a 301 to the same path on `www`, where rule 1 matched; `https://m.youtube.com/shorts/<id>` with a 302 to `www` with an `app` parameter added, where rule 3 matched and kept the parameter.
 
 DNR rules (regex), exactly as tested:
 ```jsonc
@@ -519,8 +536,13 @@ the-content-wall/
 │   └── shorts-redirect.json
 ├── public/icons/           # 16/32/48/128 png
 ├── scripts/
-│   ├── sanitize-fixture.ts # allowlist sanitiser: raw capture → fixture (CLAUDE.md §4)
-│   └── check-fixtures.ts   # CI gate: fails on forbidden keys or patterns in test/fixtures
+│   ├── sanitize-fixture.ts # command line of the sanitiser: raw capture or kit report → fixtures (CLAUDE.md §4)
+│   ├── check-fixtures.ts   # CI gate: fails on forbidden keys or patterns in test/fixtures and in tracked files
+│   └── build-capture-kit.ts
+├── tools/                  # development tools (M0). Nothing in here ships with the extension
+│   ├── sanitizer/          # the allowlist sanitiser, synthetic values, DOM skeletons, the fixture check
+│   └── capture-kit/        # unpacked extension that captures and sanitises in the browser; its self-test
+│                           # with a stand-in for YouTube; the lab's Playwright runners (README.md there)
 ├── src/
 │   ├── background/
 │   │   └── index.ts        # migrations, cache pruning, redirect fail-safe. No fetching
@@ -546,10 +568,12 @@ the-content-wall/
 │   │   ├── storage.ts      # typed get/set + schema migration
 │   │   └── parse/initialData.ts, playerResponse.ts, findAll.ts
 │   ├── yt/
-│   │   └── adapters.ts     # ALL selectors + JSON container keys + ad check + probe()
+│   │   └── adapters.ts     # ALL selectors + JSON container keys + ad check + probe() (first draft: M0)
 │   └── styles/remove.css   # html:not(.cw-off-guide) ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]) { display:none !important }
 ├── test/
-│   ├── fixtures/           # sanitised ytInitialData / playerResponse / nav payload JSON, DOM snippets
+│   ├── fixtures/           # sanitised ytInitialData / playerResponse / nav payload JSON, DOM skeletons
+│   ├── fixtures.test.ts    # the adapters against the fixtures
+│   ├── helpers/            # made-up raw samples with planted "private" values; fixture loading
 │   ├── harness/            # mock www.youtube.com server + Playwright runner + specs
 │   ├── parse.test.ts
 │   ├── cooldown.test.ts    # state machine, claims, floor
@@ -568,7 +592,7 @@ the-content-wall/
 
 - **Dev loop:** `vite` with CRXJS → `dist/` loaded unpacked; HMR for the options page. Changes to the two IIFE content scripts are picked up by a rebuild and an extension reload.
 - **Unit (Vitest + jsdom):** parsers against fixtures; cooldown state machine and claims with fake timers; the gate's decision table; the 30-second clamp; wall render, settle and ordering; duration sources with mocked `fetch` (order, concurrency, timeout, abort, cache hit path, circuit breaker); router URL classification and marker handling.
-- **Harness (from M1): the extension running in a real browser, without YouTube.** Headless Chromium loads the unpacked build while a local HTTPS server stands in for `www.youtube.com` (the browser is pointed at it with a host-resolver rule). Agent environments cannot reach youtube.com, so this is what lets an agent test objective behaviour on its own, and it runs unchanged in CI. The mock serves pages built from the sanitised fixtures: a home page with Shorts shelves whose tiles forward clicks the way YouTube's do, a watch page with a player that plays a generated silent clip so real media events fire, the two navigation events with fixture payloads, a stub of the player endpoint, and a switchable service worker. A throwaway version of this harness produced the lab results in Appendix B; M1 builds the maintained one.
+- **Harness (from M1): the extension running in a real browser, without YouTube.** Headless Chromium loads the unpacked build while a local HTTPS server stands in for `www.youtube.com` (the browser is pointed at it with a host-resolver rule). Agent environments cannot reach youtube.com, so this is what lets an agent test objective behaviour on its own, and it runs unchanged in CI. The mock serves pages built from the sanitised fixtures: a home page with Shorts shelves whose tiles forward clicks the way YouTube's do, a watch page with a player that plays a generated silent clip so real media events fire, the two navigation events with fixture payloads, a stub of the player endpoint, and a switchable service worker. A throwaway version of this harness produced the lab results in Appendix B; M1 builds the maintained one. M0 already has a stand-in of this kind for the capture kit's self-test (`tools/capture-kit/selftest`): home, search and watch pages with both guide layouts, the navigation events, a player that plays a generated clip, the player endpoint, and a watch page that redirects to another site. M1's harness starts from it.
 - **What the harness must cover, by milestone:**
   - M1: every URL shape in §4.1 and §10 (query strings, share links, bare domain, trailing path, short ids); cross-site link, new tab and `window.open`; all five service-worker behaviours; the URL guard; click interception on link, thumbnail, non-link area and guide entry; hide-by-default with and without `cw-off-*` classes.
   - M2: several Shorts opened in tabs while idle cannot skip the cooldown; two tabs claiming at once leave exactly one playing; only the visible tab resumes; a Short classified late is paused within the D21 budget; a long-form video is never paused or looped, including right after a Short in the same tab; nothing happens during a mock ad; a stored cooldown below 30 behaves as 30.
@@ -582,7 +606,7 @@ the-content-wall/
   - *Owner, outside the repository:* Chrome Web Store developer account, listing, and submission (M7).
 - **Fixtures and sanitisation.** The repository is public. The rules are in CLAUDE.md §4 and are strict: raw captures are never committed; fixtures are produced only by the allowlist sanitiser in `scripts/`, with every kept value replaced by synthetic data; CI fails if a fixture contains a forbidden key or pattern. Captures are taken logged out wherever the data exists logged out.
 - **Lint/format:** eslint (typescript-eslint), prettier.
-- **CI (from M1):** GitHub Actions on every push and pull request: typecheck, lint, unit tests, `vite build`, the harness, and the fixture check. Every milestone's pull request to main carries green checks.
+- **CI:** GitHub Actions on every push and pull request. From M0: typecheck, lint, formatting, unit tests, the fixture check, and the capture kit's self-test in headless Chromium. From M1: also `vite build` and the harness. Every milestone's pull request to main carries green checks.
 - **Definition of done for a milestone:** acceptance criteria in §14 met; CI green; DEVLOG.md entry written; live checklist handed to the owner; pull request to main opened for review. Nothing merges to main without the owner's approval.
 
 ---
@@ -672,6 +696,7 @@ Rough total: 3–4 weeks part-time.
 8. **Layout toggle semantics:** switching a layout feature off brings back YouTube's own element (§9). The alternative is "off means nothing is shown there".
 9. **Settle cap** 4 seconds (D14), to be confirmed by the M0 benchmark.
 10. **A Short blocked after a brief play restarts from 0:00** when released (4.5), rather than resuming from where it was paused.
+11. **The wide guide's Shorts entry before the bridge has marked it** (new in M0, §4.7). The entry cannot be told from the "more" entry by a stylesheet rule: both have an anchor that is not a link. Default: the stylesheet hides every entry of the wide guide whose anchor is not a link, and the Remover releases the ones the bridge did not mark as Shorts. Shorts never flashes; the "more" entry appears a moment late. If the bridge reports nothing within two seconds, all of them are released, so a YouTube change can cost the hiding of the Shorts entry but never a guide entry. The alternative is to hide nothing until the mark is set, which lets the Shorts entry show for a moment on every page load with the wide guide. To be built in M1 and judged by eye.
 
 ---
 
@@ -708,7 +733,9 @@ Three things in this revision go beyond the letter of the review and are called 
 
 ## Appendix B. What was verified, and how
 
-All on 2026-12-22. "Lab" = Chromium 159 (headless) with an unpacked test extension and a local stand-in for youtube.com. "Live" = real YouTube in a logged-out browser, no extension installed. "Build" = a minimal project built with CRXJS 3.0.0 and Vite 8.4.5.
+Rows marked Lab, Live, Build or "Read from the live script" are from 2026-12-22. "Lab" = Chromium 159 (headless) with an unpacked test extension and a local stand-in for youtube.com. "Live" = real YouTube in a logged-out browser, no extension installed. "Build" = a minimal project built with CRXJS 3.0.0 and Vite 8.4.5.
+
+Rows marked "Kit" are from 2026-12-23: the capture kit (`tools/capture-kit`) on real YouTube in Chromium 159 (headless), logged out, in a profile that had never opened YouTube, from a data-centre network, seven runs. Only sanitised reports left the browser, and the fixtures in `test/fixtures` were built from one of them.
 
 | Claim | Method | Result |
 |---|---|---|
@@ -731,5 +758,59 @@ All on 2026-12-22. "Lab" = Chromium 159 (headless) with an unpacked test extensi
 | Home shelf data and selectors | Live | Two Shorts shelves in the initial data, 9 items each; `[is-shorts]` selector matches both; no duration in item data |
 | Duration sources | Live | Watch HTML: 1.26–1.36 MB parsed, about 130 KB on the wire, 0.6–0.9 s. Player endpoint: 46 KB parsed, 12 KB on the wire, 0.16 s (one sample) |
 | How YouTube's worker answers `/shorts` navigations | Read from the live script | Navigation-preload response when present, else its own fetch |
+| YouTube's own redirect from the bare and the `m.` domain to `www` | Kit, with the rules of §10 loaded | `youtube.com/shorts/<id>`: 301 to the same path on `www`, then rule 1. `m.youtube.com/shorts/<id>`: 302 to `www` with an `app` parameter, then rule 3, parameter kept |
+| The rules of §10 on live YouTube, with YouTube's worker in control | Kit, with the rules of §10 loaded | Rule 1 matched `/shorts/<id>` and rule 3 `/shorts/<id>?…`, as `main_frame`, before and after the worker controlled the page. `/shorts` went to the home page by rule 2. `/shorts/<id>/extra` matched no rule and YouTube answered 404. Rules off: the Shorts player loaded. The watch page behind the redirect could not be looked at (see the row on watch pages) |
+| Home page of a browser without watch history | Kit | No feed: about 16 KB of page data, no video, no Shorts shelf, an empty `ytd-rich-grid-renderer` and a prompt to search |
+| Search page: Shorts shelves and items | Kit | 15 items in three `gridShelfViewModel` shelves; id, title, thumbnails and accessibility text on all 15, a view-count field on none; in the page three `grid-shelf-view-model` elements with five tiles each, every tile matched by the tile selector. Ordinary result rows can be Shorts too |
+| A duration inside a Shorts item | Kit, compared with 14 looked-up lengths | No. The one field whose name suggests it, `inlinePlayerData.maxPlaybackLengthSec`, is the same on all 15 items and shorter than every real length |
+| Guide, wide and narrow | Kit, window 1600 px wide | Wide guide shown by default, 16 entries, the narrow one not in the page until the guide button is pressed (then 4 entries). The wide Shorts entry is not a link; nor is the "more" entry. Both Shorts entries are recognised by their data. The button pressed twice left the guide as it was |
+| The watch layout outside watch pages | Kit | `#movie_player`, its video element, `#secondary #secondary-inner` and the sidebar results element exist on the home, search and subscriptions pages |
+| Navigation events | Kit | Start and finish details as in §7.1, both cloneable. Going back in history: `yt-page-data-fetched`, `yt-page-data-updated`, `yt-navigate-finish` with `fromHistory: true`, and no `yt-navigate-start` |
+| Player endpoint from a content script (isolated world) | Kit, 10 to 15 Shorts per run | Status 200 on all, 8 to 14 KB, length and Shorts flag on all but one. About 100 ms one at a time, about 150 ms at four or eight at once |
+| Watch pages from a data-centre network | Kit | A full load of a watch page is answered with a 302 to a bot check on another site; an in-app navigation to a watch page starts and never finishes; a watch-page lookup from the content script is an opaque redirect. The kit does not touch the bot check: it gives the step up and goes on. No watch page played in the lab |
+| A non-English interface | Kit, one run with the browser set to German | Same data keys, same selector matches, same guide icons, both Shorts entries found. The item's accessibility text has another form, which nothing relies on |
+| The kit's export guard on live data | Kit | One false alarm in the second run: an ordinary word on the page that is also the tail of one of YouTube's field names. Fixed by counting a page string only where it stands alone. No refusal in the five runs since |
 
-Not verified: anything on a logged-in account (home, subscriptions, sidebar shelves, the endpoint), ads, loop with Autoplay on, non-English interfaces, the expanded guide, the timing between first `playing` and classification, YouTube's own redirect from the bare and `m.` domains to `www`, stripping the marker at `document_start`, and the extension itself on live YouTube. These are M0's job.
+Not verified on 2026-12-22: anything on a logged-in account (home, subscriptions, sidebar shelves, the endpoint), ads, loop with Autoplay on, non-English interfaces, the expanded guide, the timing between first `playing` and classification, YouTube's own redirect from the bare and `m.` domains to `www`, stripping the marker at `document_start`, and the extension itself on live YouTube. These are M0's job. The Kit rows above settle the expanded guide, the two redirects and, for the pages the lab can reach, a non-English interface. Appendix C says what is still open.
+
+## Appendix C. Milestone 0: what the results changed, and what is still open
+
+Status of 2026-12-23, after the lab's logged-out runs and before the owner's runs.
+
+### What changed in this plan
+
+| Finding | What it changes | Sections |
+|---|---|---|
+| The wide guide's Shorts entry is not a link, and neither is the "more" entry | The entry is found through its data in the MAIN world and marked for the stylesheet. Hiding it is no longer a pure stylesheet rule; how the moment before the mark is covered is an open small decision | §4.7, §5, §6, §7.1, §7.2, §17.11 |
+| A browser without watch history gets a home page without a feed | "No Shorts shelf in the initial data" is a normal case, not an error. The capture kit takes its Shorts from one search when the home page has none | §7, §8.1 |
+| The player, its video element and the sidebar container exist in every document | Their presence never says "this is a watch page". The page kind comes from the URL and the navigation events | §7.2 |
+| A navigation through the browser's history sends no `yt-navigate-start` | Nothing waits for a start event before acting on a finish event; the URL guard also listens to `popstate` | §7.3, §8.3 |
+| The player endpoint answers a content script's request, and one answer in fifteen came without a length | The endpoint stays the first source (D5). An answer without a length is a miss for that video, not a failure of the endpoint, unless its status is `OK` | §7.1, §8.5 |
+| Search results list Shorts both in shelves and as ordinary rows, and their items have no view-count field | Nothing in v1, where search is not a wall surface. Recorded for v2: the tile selector alone does not find every Short on that page | §7.1, §7.2 |
+| A field named like a duration exists in search items, and is not one | "Item duration: not present" stands | §7.1 |
+
+### What the adapters and the tools already do about it
+
+- `isGuideShortsEntry(data)` in `src/yt/adapters.ts` recognises the Shorts entry of either guide by its icon or its endpoint.
+- `summarizeNavigation` returns `fromHistory` and the target address next to the page type, the video id, the player summary and the page data.
+- `KEYS.shelfContainers` covers the search shelf (`gridShelfViewModel`), and `SELECTORS.searchShelf` its element.
+- `test/fixtures.test.ts` pins all of the above to the fixtures.
+
+### Still open, and which run settles it
+
+Both runs are made with the capture kit's owner build on the owner's own network, where watch pages load and play.
+
+| Open row | Section | Logged-out run, fresh profile | Logged-in run |
+|---|---|---|---|
+| Home shelf container, logged in; "show more" items | §7.1 | | yes |
+| Subscriptions Shorts shelf | §7.2 | | yes |
+| Watch sidebar Shorts shelf, data and selector | §7.1, §7.2 | yes | yes |
+| Nav finish payload on a navigation to `/watch` | §7.1 | yes | yes |
+| Ad state signals | §7.1 | yes (the run looks for an ad on up to four ordinary videos) | only if the account gets ads |
+| Player endpoint logged in; endpoint against watch page, by numbers (D5) | §7.1, §8.5 | yes | yes |
+| Loop with Autoplay on, with the no-loop control | §4.6, §15 | yes | loop only |
+| Time between first `playing` and classification, cold and in-app | D21 | yes | yes |
+| Stripping the marker at `document_start` | §4.1 | yes | yes |
+| The wide and narrow guide, logged in | §7.2 | | yes |
+
+Not covered by either run, by design: a non-English interface on watch pages (the kit changes no setting), and the extension itself on live YouTube, which does not exist before M1.

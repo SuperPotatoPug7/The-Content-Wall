@@ -33,6 +33,8 @@ export interface LaunchOptions {
   args?: string[];
   proxy?: { server: string; bypass?: string };
   ignoreHTTPSErrors?: boolean;
+  /** The browser's language, for example `de-DE`: a fresh profile gets YouTube's interface in it. */
+  locale?: string;
 }
 
 export async function launchKit(options: LaunchOptions): Promise<KitSession> {
@@ -43,10 +45,12 @@ export async function launchKit(options: LaunchOptions): Promise<KitSession> {
     viewport: { width: 1600, height: 900 },
     ignoreHTTPSErrors: options.ignoreHTTPSErrors ?? false,
     ...(options.proxy ? { proxy: options.proxy } : {}),
+    ...(options.locale ? { locale: options.locale } : {}),
     args: [
       `--disable-extensions-except=${options.extensionDir}`,
       `--load-extension=${options.extensionDir}`,
       '--autoplay-policy=no-user-gesture-required',
+      ...(options.locale ? [`--lang=${options.locale}`] : []),
       ...(options.args ?? []),
     ],
   });
