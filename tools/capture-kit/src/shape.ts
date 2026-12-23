@@ -108,8 +108,14 @@ const LOCKUP_FIELDS: Readonly<Record<string, readonly string[]>> = {
   inlineWatchId: ['inlinePlayerData', 'onVisible', 'innertubeCommand', 'watchEndpoint', 'videoId'],
 };
 
-function durationLike(lockup: unknown): string[] {
-  const found = new Set<string>();
+interface DurationLeaf {
+  chain: string;
+  value: unknown;
+}
+
+/** Every value inside a lockup that sits under a key whose name suggests a duration. */
+function durationLeaves(lockup: unknown): DurationLeaf[] {
+  const found: DurationLeaf[] = [];
   const visit = (value: unknown, path: string[], depth: number): void => {
     if (depth > 12 || typeof value !== 'object' || value === null) return;
     if (Array.isArray(value)) {
@@ -118,12 +124,116 @@ function durationLike(lockup: unknown): string[] {
     }
     for (const [name, child] of Object.entries(value)) {
       const next = [...path, safeKey(name)];
-      if (/duration|length|seconds/i.test(name)) found.add(next.join('.'));
+      if (/duration|length|seconds/i.test(name)) found.push({ chain: next.join('.'), value: child });
       visit(child, next, depth + 1);
     }
   };
   visit(lockup, [], 0);
-  return [...found];
+  return found;
+}
+
+const durationLike = (lockup: unknown): string[] => [
+  ...new Set(durationLeaves(lockup).map((leaf) => leaf.chain)),
+];
+
+const WHOLE_SECONDS = /^[0-9]{1,6}$/;
+const CLOCK_TEXT = /^(?:([0-9]{1,2}):)?([0-9]{1,2}):([0-9]{2})$/;
+
+/** Seconds, from a number, a string of digits, a clock text such as `0:21`, or a text holder around one. */
+function asSeconds(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === 'string') {
+    if (WHOLE_SECONDS.test(value)) return Number(value);
+    const clock = CLOCK_TEXT.exec(value);
+    if (clock === null) return null;
+    return Number(clock[1] ?? 0) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+  }
+  if (!isObj(value)) return null;
+  for (const holder of ['content', 'simpleText']) {
+    const inner = value[holder];
+    if (typeof inner === 'string') return asSeconds(inner);
+  }
+  return null;
+}
+
+/** How one duration-like field of the Shorts items compares with the real lengths. Counts only. */
+export interface LengthField {
+  /** Key chain inside the item. */
+  readonly key: string;
+  /** Items that carry the field, and those where it reads as a number of seconds. */
+  readonly lockups: number;
+  readonly readable: number;
+  /** Different values among the readable ones. One value for every item is a setting, not a length. */
+  readonly distinct: number;
+  /** Items whose real length was looked up, and how the field compares with it. */
+  readonly compared: number;
+  readonly equal: number;
+  readonly withinOneSecond: number;
+  /** The field is at least the real length: what a cap on playback would look like. */
+  readonly notShorter: number;
+}
+
+/**
+ * Section 7.1 says a Shorts item carries no duration. This is the check, for every field in an
+ * item whose name suggests one: `lengths` maps the ids that were looked up to their real length in
+ * seconds. Ids and lengths go in, counts come out.
+ */
+export function describeLengthFields(
+  root: unknown,
+  lengths: Readonly<Record<string, unknown>>,
+): LengthField[] {
+  interface Tally {
+    lockups: number;
+    readable: number;
+    values: Set<number>;
+    compared: number;
+    equal: number;
+    withinOneSecond: number;
+    notShorter: number;
+  }
+  const fields = new Map<string, Tally>();
+  for (const lockup of findAll(root, LOCKUP)) {
+    const id = dig(lockup, LOCKUP_FIELDS.id ?? []);
+    const real = typeof id === 'string' && Object.hasOwn(lengths, id) ? lengths[id] : undefined;
+    const seenHere = new Set<string>();
+    for (const leaf of durationLeaves(lockup)) {
+      if (seenHere.has(leaf.chain)) continue;
+      seenHere.add(leaf.chain);
+      const tally = fields.get(leaf.chain) ?? {
+        lockups: 0,
+        readable: 0,
+        values: new Set<number>(),
+        compared: 0,
+        equal: 0,
+        withinOneSecond: 0,
+        notShorter: 0,
+      };
+      fields.set(leaf.chain, tally);
+      tally.lockups += 1;
+      const seconds = asSeconds(leaf.value);
+      if (seconds === null) continue;
+      tally.readable += 1;
+      tally.values.add(seconds);
+      if (typeof real !== 'number' || !Number.isFinite(real)) continue;
+      tally.compared += 1;
+      if (seconds === real) tally.equal += 1;
+      if (Math.abs(seconds - real) <= 1) tally.withinOneSecond += 1;
+      if (seconds >= real) tally.notShorter += 1;
+    }
+  }
+  return [...fields.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, 20)
+    .map(([key, tally]) => ({
+      key,
+      lockups: tally.lockups,
+      readable: tally.readable,
+      distinct: tally.values.size,
+      compared: tally.compared,
+      equal: tally.equal,
+      withinOneSecond: tally.withinOneSecond,
+      notShorter: tally.notShorter,
+    }));
 }
 
 /** Everything the spikes need to know about the Shorts items in a page-data document. */

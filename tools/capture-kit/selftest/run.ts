@@ -212,6 +212,19 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
     is('search: tile link selector matches every tile', s.search?.dom?.probe?.shortsTileLink, 15);
     is('search: rows that link to a Short', s.search?.dom?.videoRows?.linkingToShorts, 3);
     answered('search: endpoint benchmark answered', s.search?.benchmark?.endpoint?.[0]);
+    const field = s.search?.benchmark?.lengthFieldsInItems?.[0];
+    is(
+      'search: the duration-like field of the items was found',
+      field?.key,
+      'inlinePlayerData.maxPlaybackLengthSec',
+    );
+    is('search: every item carries it', field?.readable, 15);
+    check(
+      name,
+      'search: it was compared with the lengths that were looked up, and is not the length',
+      field?.compared > 0 && field?.equal === 0 && field?.notShorter === field?.compared,
+      JSON.stringify(field),
+    );
     // The mock answers a watch-page lookup with a redirect in this scenario, as YouTube does for a robot.
     if (scenario.watchRedirect)
       is(

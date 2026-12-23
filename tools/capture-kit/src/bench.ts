@@ -2,7 +2,7 @@
  * Duration lookups, measured the way the product will make them: from the isolated world of a
  * content script, same-origin, with the page's cookies, never following a redirect
  * (ARCHITECTURE.md sections 5 and 8.5). The results are timings, sizes and flags. No id, no title
- * and no duration is kept.
+ * and no duration is kept: a sample's length is only compared in the page and then dropped.
  */
 
 const round = (ms: number): number => Math.round(ms);
@@ -16,6 +16,8 @@ export interface EndpointSample {
   ms: number;
   chars: number;
   hasLength: boolean;
+  /** PRIVATE: the length in seconds, compared in the page with the item's own fields. Never written to the report. */
+  length: number | null;
   shortsFlag: boolean | 'missing';
   playability: string | null;
   error: string | null;
@@ -39,6 +41,7 @@ export async function playerEndpoint(
     ms: 0,
     chars: 0,
     hasLength: false,
+    length: null,
     shortsFlag: 'missing',
     playability: null,
     error: null,
@@ -69,6 +72,7 @@ export async function playerEndpoint(
       const status = parsed?.playabilityStatus?.status;
       sample.hasLength =
         (typeof length === 'string' && /^[0-9]+$/.test(length)) || typeof length === 'number';
+      sample.length = sample.hasLength && Number.isFinite(Number(length)) ? Number(length) : null;
       sample.shortsFlag = typeof flag === 'boolean' ? flag : 'missing';
       sample.playability = typeof status === 'string' && PLAYABILITY.test(status) ? status : null;
       sample.ok = sample.hasLength;

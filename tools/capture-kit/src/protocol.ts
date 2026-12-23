@@ -17,6 +17,7 @@ export type MainOp =
   | 'guide'
   | 'navigate'
   | 'client-context'
+  | 'length-fields'
   | 'reset-timeline';
 
 export interface MainRequest {

@@ -9,6 +9,7 @@ import {
   standsAlone,
 } from '../tools/capture-kit/src/guard.ts';
 import {
+  describeLengthFields,
   describePlayerResponse,
   describeShortsData,
   describeVideoRows,
@@ -163,6 +164,53 @@ describe('shape reports', () => {
         .items[0].shortsLockupViewModel;
     lockup.overlayMetadata.lengthText = { content: '0:21' };
     expect(describeShortsData(data).durationLikeKeys).toEqual(['overlayMetadata.lengthText']);
+  });
+
+  it('compare a duration-like field of the items with the lengths that were looked up', () => {
+    const data = rawSearchData({ shelves: [5, 5] });
+    expect(describeShortsData(data).durationLikeKeys).toEqual(['inlinePlayerData.maxPlaybackLengthSec']);
+    // Four of the ten items were looked up. Two are as long as the field says, one is shorter, one longer.
+    const lengths = { [rawId(1)]: 30, [rawId(2)]: 30, [rawId(3)]: 12, [rawId(4)]: 58, [rawId(99)]: 30 };
+    const fields = describeLengthFields(data, lengths);
+    expect(fields).toEqual([
+      {
+        key: 'inlinePlayerData.maxPlaybackLengthSec',
+        lockups: 10,
+        readable: 10,
+        distinct: 1,
+        compared: 4,
+        equal: 2,
+        withinOneSecond: 2,
+        notShorter: 3,
+      },
+    ]);
+    expect(leaks(fields)).toEqual([]);
+    expect(JSON.stringify(fields)).not.toMatch(/RAW-vid/);
+  });
+
+  it('read a length written as a clock text, and say when a field cannot be read', () => {
+    const data = rawWatchNextData() as any;
+    const items =
+      data.contents.twoColumnWatchNextResults.secondaryResults.secondaryResults.results[2].reelShelfRenderer
+        .items;
+    items[0].shortsLockupViewModel.overlayMetadata.lengthText = { content: '0:21' };
+    items[1].shortsLockupViewModel.overlayMetadata.lengthText = { content: '1:02:03' };
+    items[2].shortsLockupViewModel.overlayMetadata.lengthText = { content: `${CANARY} soon` };
+    const ids = shortIdsIn(data);
+    const lengths = { [ids[0] as string]: 21, [ids[1] as string]: 3723, [ids[2] as string]: 40 };
+    expect(describeLengthFields(data, lengths)).toEqual([
+      {
+        key: 'overlayMetadata.lengthText',
+        lockups: 3,
+        readable: 2,
+        distinct: 2,
+        compared: 2,
+        equal: 2,
+        withinOneSecond: 2,
+        notShorter: 2,
+      },
+    ]);
+    expect(describeLengthFields(rawHomeInitialData(), {})).toEqual([]);
   });
 
   it('describe a player response', () => {

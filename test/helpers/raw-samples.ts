@@ -340,6 +340,9 @@ export interface SearchOptions {
  * `ytInitialData` of a search page: video rows, Shorts shelves (`gridShelfViewModel`) between them,
  * and Shorts listed as if they were videos.
  */
+/** Search results give every Shorts item a field whose name suggests a duration (seen live 2026-12-23). */
+export const SEARCH_INLINE_SECONDS = 30;
+
 export function rawSearchData(options: SearchOptions = {}): Record<string, unknown> {
   const shelves = options.shelves ?? [5, 5, 5];
   const videos = [...(options.videos ?? [60, 62, 63, 64, 65, 66])];
@@ -353,6 +356,14 @@ export function rawSearchData(options: SearchOptions = {}): Record<string, unkno
         contents: Array.from({ length: count }, (_, i) => ({
           shortsLockupViewModel: {
             ...rawLockup(short + i),
+            inlinePlayerData: {
+              onVisible: {
+                innertubeCommand: {
+                  watchEndpoint: { videoId: rawId(short + i), playerParams: `${CANARY}inline` },
+                },
+              },
+              maxPlaybackLengthSec: SEARCH_INLINE_SECONDS,
+            },
             badge: { badgeViewModel: { badgeText: `${CANARY} badge` } },
             stackedFrameData: { frameUrl: `https://i.ytimg.com/vi/${rawId(short + i)}/frame.jpg` },
             titleTruncationStyle: 'SHORTS_LOCKUP_TITLE_TRUNCATION_STYLE_TWO_LINE',

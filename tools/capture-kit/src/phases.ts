@@ -57,6 +57,8 @@ interface Outcome {
   adHunt?: number;
   /** The same phase goes on with another video: its time limit starts again. */
   restartClock?: boolean;
+  /** The phase had nothing to work with. The report says why, and does not list it among the steps that ran. */
+  leftOut?: string;
 }
 
 interface PhaseContext {
@@ -339,6 +341,8 @@ function captureDom(
   kept: readonly (Element | null)[],
   extra: Record<string, unknown>,
   realIds: readonly string[],
+  /** Without it only the counts are reported: the page is not what the sample's name would claim. */
+  withFixture = true,
 ): void {
   const pageStrings = new RawStrings();
   recordPageStrings(root ?? document.body, pageStrings);
@@ -356,9 +360,9 @@ function captureDom(
     step.spikes.dom = exported;
     return;
   }
-  fixture(step, 'dom', label, exported.skeleton);
+  if (withFixture) fixture(step, 'dom', label, exported.skeleton);
   const { skeleton: _skeleton, ...rest } = exported;
-  step.spikes.dom = rest;
+  step.spikes.dom = withFixture ? rest : { ...rest, sampleLeftOut: true };
 }
 
 /** The buttons of a shelf that are not part of an item, each with three ancestors: where "show more" lives. */
@@ -461,7 +465,11 @@ function captureSearchDom(step: StepResult, label: string, realIds: readonly str
   );
 }
 
-function captureWatchDom(step: StepResult, label: string, realIds: readonly string[]): void {
+/**
+ * `loaded` is false when the navigation to the watch page never finished. The page then shows the
+ * empty watch layout that YouTube keeps in every document, which is not a sample of a watch page.
+ */
+function captureWatchDom(step: StepResult, label: string, realIds: readonly string[], loaded = true): void {
   const sidebar = document.querySelector(SELECTORS.watchSidebar);
   const shortsLinks = [...(sidebar?.querySelectorAll('a[href^="/shorts"]') ?? [])];
   const kept: (Element | null)[] = [
@@ -494,6 +502,7 @@ function captureWatchDom(step: StepResult, label: string, realIds: readonly stri
         .slice(0, 30),
     },
     realIds,
+    loaded,
   );
 }
 
@@ -658,10 +667,16 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
   const forward = [...shortIds];
   const backward = [...shortIds].reverse();
   const endpoint: unknown[] = [];
+  // PRIVATE: real lengths by id, compared in the page with the items' own fields and then dropped.
+  const lengths: Record<string, number> = {};
   for (const round of run.bench.endpoint) {
     const ids = forward.splice(0, round.ids);
     if (ids.length === 0) break;
     const { results, wallMs } = await pool(ids, round.concurrency, (id) => playerEndpoint(id, context, 8000));
+    results.forEach((sample, index) => {
+      const id = ids[index];
+      if (id !== undefined && sample.length !== null) lengths[id] = sample.length;
+    });
     endpoint.push({
       concurrency: round.concurrency,
       requests: ids.length,
@@ -713,7 +728,9 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
           : null,
     };
   }
-  return { shortsOnPage: shortIds.length, endpoint, html, htmlFull };
+  const fields = await rpc<Info>('length-fields', { lengths }).catch(() => null);
+  const lengthFieldsInItems: unknown = fields?.export ?? null;
+  return { shortsOnPage: shortIds.length, endpoint, html, htmlFull, lengthFieldsInItems };
 }
 
 /** Decision D6 and the open risk in section 15: does `loop` alone keep a Short's page from advancing? */
@@ -902,9 +919,12 @@ async function search(run: RunState): Promise<Outcome> {
   return { next: 'watch-short', load: watchUrl(first, true), priv, idsFrom };
 }
 
+const NO_SHORT = 'the pages before it named no Short to open';
+const NO_ORDINARY_VIDEO = 'the pages before it named no ordinary video to open';
+
 async function watchShort(run: RunState): Promise<Outcome> {
   const id = run.priv.shortIds[0];
-  if (id === undefined) return { next: 'cold-long' };
+  if (id === undefined) return { next: 'cold-long', leftOut: NO_SHORT };
   if (watchId() !== id) return reload(run, 'watch-short', watchUrl(id, true));
   const step: StepResult = { fixtures: [], spikes: {} };
   await detectSession();
@@ -1038,12 +1058,12 @@ async function inappLong(run: RunState, context: PhaseContext): Promise<Outcome>
   await capturePlayer(data, 'watch-long-inapp', 'nav', true, since);
   const priv = await capturePageData(data, 'watch-long-inapp', 'nav', 0, since);
   await sleep(1500);
-  captureWatchDom(data, 'watch-long-page', [
-    ...run.priv.shortIds,
-    ...run.priv.longIds,
-    ...priv.shortIds,
-    ...priv.longIds,
-  ]);
+  captureWatchDom(
+    data,
+    'watch-long-page',
+    [...run.priv.shortIds, ...run.priv.longIds, ...priv.shortIds, ...priv.longIds],
+    finished,
+  );
   await save('inapp-long', data);
   return { next: 'inapp-back' };
 }
@@ -1081,7 +1101,9 @@ async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome
       await captureTimeline(step, 'inapp-short', 0);
     }
     await save('inapp-short', step);
-    return { next: 'inapp-home' };
+    return context.fellBack
+      ? { next: 'inapp-home' }
+      : { next: 'inapp-home', leftOut: 'the pages before it named no second Short to open' };
   }
   step.spikes.startedOn = pageKind();
   step.spikes.appReady = await appReady(context);
@@ -1101,12 +1123,12 @@ async function inappShort(run: RunState, context: PhaseContext): Promise<Outcome
   await capturePlayer(data, 'watch-short-inapp', 'nav', true, since);
   const priv = await capturePageData(data, 'watch-short-inapp', 'nav', 0, since);
   await sleep(1000);
-  captureWatchDom(data, 'watch-short-inapp-page', [
-    ...run.priv.shortIds,
-    ...run.priv.longIds,
-    ...priv.shortIds,
-    ...priv.longIds,
-  ]);
+  captureWatchDom(
+    data,
+    'watch-short-inapp-page',
+    [...run.priv.shortIds, ...run.priv.longIds, ...priv.shortIds, ...priv.longIds],
+    finished,
+  );
   await save('inapp-short', data);
   return { next: 'inapp-home' };
 }
@@ -1153,7 +1175,7 @@ async function coldShort(run: RunState): Promise<Outcome> {
   const id = run.priv.shortIds[2] ?? run.priv.shortIds[0];
   const long = run.priv.longIds[1] ?? run.priv.longIds[0];
   const onward: Outcome = long === undefined ? { next: 'done' } : { next: 'cold-long', load: watchUrl(long) };
-  if (id === undefined) return onward;
+  if (id === undefined) return { ...onward, leftOut: NO_SHORT };
   if (watchId() !== id) return reload(run, 'cold-short', watchUrl(id));
   const step: StepResult = { fixtures: [], spikes: {} };
   await detectSession();
@@ -1182,7 +1204,8 @@ async function coldLong(run: RunState): Promise<Outcome> {
     (candidate): candidate is string => candidate !== undefined,
   );
   const id = candidates[run.adHunt];
-  if (id === undefined) return { next: 'done' };
+  if (id === undefined)
+    return run.adHunt === 0 ? { next: 'done', leftOut: NO_ORDINARY_VIDEO } : { next: 'done' };
   if (watchId() !== id) return reload(run, 'cold-long', watchUrl(id));
   const first = run.adHunt === 0;
   const key = first ? 'cold-long' : `cold-long-${run.adHunt + 1}`;
@@ -1267,7 +1290,7 @@ export async function drive(initial: RunState): Promise<void> {
       // Every document has to learn the session for itself: without it no sample can be labelled.
       if (session === null && !run.skip.includes(phase)) await detectSession();
       outcome = run.skip.includes(phase)
-        ? { next: nextPhase(phase) }
+        ? { next: nextPhase(phase), leftOut: 'the run was started without it' }
         : await PHASE_FUNCTIONS[phase](run, { fresh, fellBack: fresh && fellBack });
     } catch (error) {
       // A document that was overtaken or restored has nothing more to say.
@@ -1287,7 +1310,8 @@ export async function drive(initial: RunState): Promise<void> {
       adHunt: outcome.adHunt ?? run.adHunt,
     };
     await saveRun(run);
-    if (!repeated) await updateReport((report) => void report.run.phases.push(phase));
+    if (outcome.leftOut !== undefined) await note(`${phase}: left out, ${outcome.leftOut}`);
+    else if (!repeated) await updateReport((report) => void report.run.phases.push(phase));
     if (outcome.load !== undefined) {
       location.assign(outcome.load);
       return; // the next document's content script continues from the saved phase

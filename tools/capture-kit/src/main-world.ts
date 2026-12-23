@@ -22,6 +22,7 @@ import { describeElement, isOnScreen } from './domtools.ts';
 import { guarded, RawStrings } from './guard.ts';
 import { CHANNEL, type MainOp, type MainRequest, type MainResponse } from './protocol.ts';
 import {
+  describeLengthFields,
   describePlayerResponse,
   describeShortsData,
   describeVideoRows,
@@ -351,6 +352,17 @@ async function initialData(args: Obj): Promise<unknown> {
   };
 }
 
+/**
+ * Whether a duration-like field inside this page's Shorts items is the real length. The lengths
+ * that the benchmark looked up come in, counts go out, and nothing is kept.
+ */
+async function lengthFields(args: Obj): Promise<unknown> {
+  const raw = await waitForGlobal('ytInitialData', 0);
+  if (!isObj(raw)) return { present: false };
+  const lengths = isObj(args.lengths) ? args.lengths : {};
+  return { present: true, export: guarded(describeLengthFields(raw, lengths), null) };
+}
+
 async function playerResponse(args: Obj): Promise<unknown> {
   const fromNav = args.source === 'nav';
   const raw = fromNav
@@ -601,6 +613,8 @@ async function handle(op: MainOp, args: Obj): Promise<unknown> {
     case 'client-context':
       // PRIVATE: the page's own request context, for same-origin requests made by the benchmark. Never stored.
       return { private: { context: ytcfgGet('INNERTUBE_CONTEXT') ?? null } };
+    case 'length-fields':
+      return lengthFields(args);
     case 'reset-timeline':
       navs = [];
       media = [];
