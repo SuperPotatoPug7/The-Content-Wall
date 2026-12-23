@@ -220,7 +220,12 @@ describe('navigation events', () => {
       pageType: 'shorts',
       videoId: rawId(6),
     });
-    expect(summarizeNavigation(rawNavStart('home'))).toMatchObject({ pageType: 'browse', videoId: null });
+    expect(summarizeNavigation(rawNavStart('home'))).toMatchObject({
+      pageType: 'browse',
+      videoId: null,
+      url: '/',
+      fromHistory: null,
+    });
   });
 
   it('reads the player summary and the page data of a navigation finish', () => {
@@ -233,15 +238,24 @@ describe('navigation events', () => {
 
     const home = summarizeNavigation(rawNavFinish('home'));
     expect(home.player).toBeNull();
+    expect(home.url).toBe('/');
+    expect(home.fromHistory).toBe(false);
     expect(extractShelfItems(home.pageData)).toHaveLength(18);
+    expect(summarizeNavigation(rawNavFinish('home', { fromHistory: true })).fromHistory).toBe(true);
   });
 
   it('survives a missing or odd detail', () => {
     expect(summarizeNavigation(null)).toEqual({
       pageType: null,
       videoId: null,
+      url: null,
+      fromHistory: null,
       player: null,
       pageData: undefined,
+    });
+    expect(summarizeNavigation({ url: 'https://example.test/', fromHistory: 'yes' })).toMatchObject({
+      url: null,
+      fromHistory: null,
     });
   });
 });

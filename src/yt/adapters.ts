@@ -245,6 +245,14 @@ export interface NavigationSummary {
   pageType: string | null;
   /** The video the navigation targets, for watch and Shorts pages. */
   videoId: string | null;
+  /** The target as YouTube wrote it, path and query: `url` on the start event, `response.url` on the finish event. */
+  url: string | null;
+  /**
+   * Only on `yt-navigate-finish`: true when the page was reached through the browser's history.
+   * Such a navigation sends no `yt-navigate-start` first (verified 2026-12-23), so nothing may wait
+   * for a start event before it acts on a finish event.
+   */
+  fromHistory: boolean | null;
   /** Present on `yt-navigate-finish` for a watch page. */
   player: PlayerSummary | null;
   /** The page data that came with `yt-navigate-finish`, for shelf extraction. */
@@ -255,9 +263,13 @@ export function summarizeNavigation(detail: unknown): NavigationSummary {
   const endpoint = dig(detail, 'endpoint');
   const videoId = dig(endpoint, 'watchEndpoint', 'videoId') ?? dig(endpoint, 'reelWatchEndpoint', 'videoId');
   const pageType = dig(detail, 'pageType');
+  const url = dig(detail, 'url') ?? dig(detail, 'response', 'url');
+  const fromHistory = dig(detail, 'fromHistory');
   return {
     pageType: typeof pageType === 'string' ? pageType : null,
     videoId: isVideoId(videoId) ? videoId : null,
+    url: typeof url === 'string' && url.startsWith('/') ? url : null,
+    fromHistory: typeof fromHistory === 'boolean' ? fromHistory : null,
     player: summarizePlayerResponse(dig(detail, 'response', 'playerResponse')),
     pageData: dig(detail, 'response', 'response'),
   };

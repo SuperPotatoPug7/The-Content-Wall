@@ -1,0 +1,33 @@
+{
+  "_fixture": {
+    "kind": "dom",
+    "page": "home-grid",
+    "session": "logged-out",
+    "captureDate": "2026-12-23",
+    "sanitizerVersion": "1.1.0"
+  },
+  "data": {
+    "tag": "ytd-browse",
+    "attrs": {
+      "guide-persistent-and-visible": ""
+    },
+    "children": [
+      {
+        "tag": "ytd-two-column-browse-results-renderer",
+        "children": [
+          {
+            "tag": "div",
+            "attrs": {
+              "id": "primary"
+            },
+            "children": [
+              {
+                "tag": "ytd-rich-grid-renderer"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
