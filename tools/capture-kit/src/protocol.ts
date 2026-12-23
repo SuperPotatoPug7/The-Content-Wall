@@ -153,12 +153,17 @@ export const nextPhase = (phase: Phase): Phase =>
 export const idsPagePath = (run: Pick<RunState, 'idsFrom'>): string =>
   run.idsFrom === 'search' ? SEARCH_PATH : '/';
 
+/** A signed-in run: 14 lookups, fewer than the wall itself will make for one page (24). */
 export const OWNER_BENCH: BenchPlan = {
-  endpoint: [{ ids: 6, concurrency: 4 }],
-  html: [{ ids: 2, concurrency: 2 }],
-  htmlFull: false,
+  endpoint: [
+    { ids: 4, concurrency: 1 },
+    { ids: 6, concurrency: 4 },
+  ],
+  html: [{ ids: 3, concurrency: 2 }],
+  htmlFull: true,
 };
 
+/** The lab, and every signed-out run: 21 lookups. There is no account whose activity they could touch. */
 export const LAB_BENCH: BenchPlan = {
   endpoint: [
     { ids: 4, concurrency: 1 },

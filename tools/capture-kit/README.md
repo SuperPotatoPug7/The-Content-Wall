@@ -42,8 +42,10 @@ One run takes two to five minutes in a tab that stays in front.
 
 1. Opens the YouTube home page. Reads its page data. Presses the guide button once to see the other
    form of the guide (wide or narrow), and presses it again to put the guide back. Presses "show
-   more" on one Shorts shelf and undoes it. Asks YouTube for the length of up to eight Shorts shown
-   on the page, the way the page itself does when a video is opened. These lookups play nothing.
+   more" on one Shorts shelf and undoes it. Looks up the length of up to 14 Shorts shown on the page
+   (21 in a browser that is not signed in): most of them the way the page itself asks when a video
+   is opened, a few by reading the video's page. These lookups play nothing and are not part of the
+   watch history.
 2. Opens the Subscriptions page and reads its shelves.
 3. Only if the home page showed no Shorts: makes one search, for the word "cooking", and takes the
    Shorts and videos for the rest of the run from the results. A browser that has never watched
@@ -57,7 +59,10 @@ One run takes two to five minutes in a tab that stays in front.
 6. Opens a third Short and one ordinary video as full page loads, to time when the page says what
    a video is against when it starts playing. If an ad plays, the kit watches what the player
    reports and waits. It never skips or clicks an ad.
-7. Signed out only: if no ad has played by then, opens up to three more ordinary videos, one after
+7. Signed out only: lets that third Short play to its end once without looping, to see whether
+   YouTube then moves on to another video by itself. If it does, that video is on screen for a
+   moment. A signed-in run leaves this out, because the video would be one that nobody chose.
+8. Signed out only: if no ad has played by then, opens up to three more ordinary videos, one after
    the other, and stops at the first ad. The ad signals can only be read off a real ad.
 
 Up to three Shorts and two ordinary videos (five in a signed-out run that sees no ad) play for a
@@ -115,10 +120,11 @@ npm run kit:selftest
 runs the whole kit in headless Chromium against a local stand-in for YouTube
 (`selftest/mock-youtube.ts`). The stand-in's pages are filled with planted "private" values. The
 test passes only if the run completes, finds what the stand-in holds, and the report contains none
-of the planted values. It makes three runs: the lab build signed out in a browser without history
+of the planted values. It makes four runs: the lab build signed out in a browser without history
 (an empty home page, so the run searches), followed by the redirect-rule probe; the owner build
-signed in, with Shorts on the home page; and the owner build on a network whose watch pages are
-redirected to another site, where the run has to give steps up and carry on.
+signed in, with Shorts on the home page; the owner build signed out, with Shorts on the home page;
+and the owner build on a network whose watch pages are redirected to another site, where the run
+has to give steps up and carry on.
 
 ## Files
 

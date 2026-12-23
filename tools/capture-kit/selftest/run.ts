@@ -329,13 +329,14 @@ function checkReport(scenario: Scenario, report: KitReport | undefined): void {
   // --- Cold loads ---
   if (!scenario.watchRedirect) {
     is('cold-short: content played', s['cold-short']?.playback?.contentPlaying, true);
-    if (scenario.mode === 'lab')
+    // The control case lets YouTube pick a video. It runs only where no account would see that video.
+    if (scenario.mode === 'lab' || scenario.session === 'logged-out')
       is(
         'cold-short: without loop the page moves on',
         s['cold-short']?.advanceWithoutLoop?.navigationStarted,
         true,
       );
-    else is('cold-short: no control case in the owner run', s['cold-short']?.advanceWithoutLoop, undefined);
+    else is('cold-short: no control case signed in', s['cold-short']?.advanceWithoutLoop, undefined);
     // With the feed the first ordinary video has an ad. From the search the first has none, and a
     // signed-out run then opens another one, which has.
     const hunted = !scenario.feed && scenario.session === 'logged-out';
@@ -515,6 +516,18 @@ await run(
     session: 'logged-in',
     feed: true,
     guide: 'classic',
+    watchRedirect: false,
+    routing: false,
+  },
+  built.owner,
+);
+await run(
+  {
+    name: 'signed out with a feed, owner build',
+    mode: 'owner',
+    session: 'logged-out',
+    feed: true,
+    guide: 'wide',
     watchRedirect: false,
     routing: false,
   },

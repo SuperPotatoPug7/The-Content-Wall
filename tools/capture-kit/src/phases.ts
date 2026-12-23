@@ -39,6 +39,7 @@ import {
 import { guarded, RawStrings } from './guard.ts';
 import {
   AD_HUNT_LIMIT,
+  LAB_BENCH,
   nextPhase,
   SEARCH_PATH,
   STORAGE,
@@ -664,12 +665,13 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
   if (context === null || typeof context !== 'object') return { skipped: 'no-client-context' };
   if (shortIds.length === 0) return { skipped: 'no-shorts-on-the-page' };
 
+  const plan = session === 'logged-out' ? LAB_BENCH : run.bench;
   const forward = [...shortIds];
   const backward = [...shortIds].reverse();
   const endpoint: unknown[] = [];
   // PRIVATE: real lengths by id, compared in the page with the items' own fields and then dropped.
   const lengths: Record<string, number> = {};
-  for (const round of run.bench.endpoint) {
+  for (const round of plan.endpoint) {
     const ids = forward.splice(0, round.ids);
     if (ids.length === 0) break;
     const { results, wallMs } = await pool(ids, round.concurrency, (id) => playerEndpoint(id, context, 8000));
@@ -694,7 +696,7 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
     await sleep(400);
   }
   const html: unknown[] = [];
-  for (const round of run.bench.html) {
+  for (const round of plan.html) {
     const ids = backward.splice(0, round.ids);
     if (ids.length === 0) break;
     const { results, wallMs } = await pool(ids, round.concurrency, (id) => watchHtml(id, true, 12_000));
@@ -714,7 +716,7 @@ async function benchmark(run: RunState, shortIds: readonly string[]): Promise<un
   }
   let htmlFull: unknown = null;
   const fullId = backward[0] ?? shortIds[0];
-  if (run.bench.htmlFull && fullId !== undefined) {
+  if (plan.htmlFull && fullId !== undefined) {
     const sample = await watchHtml(fullId, false, 20_000);
     htmlFull = {
       ...sample,
@@ -794,7 +796,11 @@ async function loopTest(holdMs: number): Promise<unknown> {
   };
 }
 
-/** Lab only: the same ending without `loop`, to show that the test would notice an advance. */
+/**
+ * The same ending without `loop`, to show that the loop test would notice an advance. The video that
+ * YouTube moves on to is one nobody chose, so this runs only where there is no account to see it:
+ * in the lab, and in a browser that is not signed in.
+ */
 async function advanceControl(): Promise<unknown> {
   const video = mainVideo();
   if (video === null || !Number.isFinite(video.duration) || video.duration < 5)
@@ -1185,7 +1191,7 @@ async function coldShort(run: RunState): Promise<Outcome> {
   await capturePlayer(step, 'watch-short-unmarked', 'page');
   step.spikes.navigationsNobodyAskedFor = seen.navStarts;
   await save('cold-short', step);
-  if (run.mode === 'lab') {
+  if (run.mode === 'lab' || session === 'logged-out') {
     const control: StepResult = { fixtures: [], spikes: {} };
     control.spikes.advanceWithoutLoop = await advanceControl().catch((error: unknown) => ({
       error: describeError(error),
